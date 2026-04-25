@@ -1,0 +1,25 @@
+# Linux ISO Downloader — Agent Instructions
+
+## Project context
+
+Java 21 + JavaFX 21 desktop app. Users pick a Linux distro, browse available ISOs fetched live from public mirrors, and download them with multi-threaded HTTP Range requests.
+
+See `.github/copilot-instructions.md` for full architecture, build commands, and coding conventions.
+
+## Available prompt skills
+
+Use these in Copilot Chat by typing `#` and selecting the prompt:
+
+| Prompt file | When to use |
+|---|---|
+| `add-distro.prompt.md` | Add support for a new Linux distribution |
+| `fix-scraper.prompt.md` | Fix a broken ISO listing scraper |
+| `add-checksum-verification.prompt.md` | Implement post-download integrity check |
+| `add-download-history.prompt.md` | Persist a log of completed downloads |
+
+## How to evolve this project with agents
+
+1. Pick the relevant prompt from `.github/prompts/` in Copilot Chat
+2. Fill in the `<!-- Replace -->` placeholders at the bottom of the prompt
+3. Let the agent implement; review the diff before committing
+4. After significant changes, ask Copilot to update `.github/copilot-instructions.md` to reflect the new architecture

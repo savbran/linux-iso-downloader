@@ -1,0 +1,38 @@
+package com.linuxiso.model;
+
+/**
+ * Supported Linux distributions with their ISO listing base URLs.
+ */
+public enum Distro {
+
+    CACHYOS(
+        "CachyOS",
+        "https://mirror.cachyos.org/ISO/"
+    ),
+    DEBIAN(
+        "Debian",
+        "https://cdimage.debian.org/debian-cd/current/amd64/iso-dvd/"
+    ),
+    LINUX_MINT(
+        "Linux Mint",
+        "https://mirrors.edge.kernel.org/linuxmint/stable/"
+    ),
+    ZORIN_OS(
+        "ZorinOS Core",
+        "https://downloads.zorinos.com/core/"
+    );
+
+    private final String displayName;
+    private final String baseUrl;
+
+    Distro(String displayName, String baseUrl) {
+        this.displayName = displayName;
+        this.baseUrl = baseUrl;
+    }
+
+    public String getDisplayName() { return displayName; }
+    public String getBaseUrl()     { return baseUrl; }
+
+    @Override
+    public String toString() { return displayName; }
+}
