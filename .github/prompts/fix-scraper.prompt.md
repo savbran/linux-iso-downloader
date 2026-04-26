@@ -7,18 +7,28 @@ The ISO scraper for a Linux distribution is broken or returning no results.
 
 ## Diagnosis checklist
 
-1. Open the distro's `baseUrl` (defined in `Distro.java`) in a browser and inspect the HTML structure.
+1. Open the distro's `baseUrl` (defined in `Distro.java`) in a browser and
+  inspect the HTML structure.
+
 2. Check what CSS selector is currently used in the service's `fetchAvailableIsos()`.
-3. Identify what changed (e.g., new sub-directory level, different link pattern, CDN redirect).
+
+3. Identify what changed (e.g., new subdirectory level, different link pattern,
+  CDN redirect).
 
 ## Fix
 
 - Update the Jsoup selector in `src/main/java/com/linuxiso/service/impl/<DistroName>Service.java`
+
 - If the mirror URL itself changed, update `Distro.java` enum entry
-- All `DistroService` implementations use `Jsoup.connect(url).timeout(10_000).get()` — keep this consistent
-- If ZorinOS is the problem: it has no standard directory listing; consider hardcoding a release manifest or scraping `https://zorinos.com/download/` differently
+
+- All `DistroService` implementations use
+  `Jsoup.connect(url).timeout(10_000).get()` — keep this consistent
+
+- ZorinOS uses `https://mirror.23m.com/zorinos/isos/` — two-level Apache directory
+  listing (version dirs like `15/`, `16/`); scan all version subdirs for `.iso` files
 
 ## Distro to fix
+
 <!-- Replace -->
 - Distro: 
 - Current baseUrl: 

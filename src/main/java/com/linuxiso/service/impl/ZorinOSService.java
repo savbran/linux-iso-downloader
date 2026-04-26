@@ -12,10 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Fetches ZorinOS Core ISOs.
- * TODO: ZorinOS does not expose a standard directory listing;
- *       implement scraping of https://zorinos.com/download/ or
- *       replace with a hardcoded release manifest if the site structure changes.
+ * Fetches ZorinOS ISOs from the Apache directory listing at mirror.23m.com.
+ * The base URL contains version sub-directories (e.g. 15/, 16/);
+ * this implementation scans all of them for .iso files.
  */
 public class ZorinOSService implements DistroService {
 
@@ -23,14 +22,20 @@ public class ZorinOSService implements DistroService {
 
     @Override
     public List<IsoFile> fetchAvailableIsos() throws IOException {
-        Document doc = Jsoup.connect(BASE_URL).timeout(10_000).get();
+        Document root = Jsoup.connect(BASE_URL).timeout(10_000).get();
         List<IsoFile> isos = new ArrayList<>();
 
-        for (Element link : doc.select("a[href$=.iso]")) {
-            String href = link.attr("href");
-            String name = link.text();
-            String url  = href.startsWith("http") ? href : BASE_URL + href;
-            isos.add(new IsoFile(name, url, -1, null, null));
+        for (Element versionLink : root.select("a[href~=^[0-9]]")) {
+            String versionHref = versionLink.attr("href");
+            String versionUrl = versionHref.startsWith("http") ? versionHref : BASE_URL + versionHref;
+
+            Document versionPage = Jsoup.connect(versionUrl).timeout(10_000).get();
+            for (Element link : versionPage.select("a[href$=.iso]")) {
+                String href = link.attr("href");
+                String name = link.text();
+                String url  = href.startsWith("http") ? href : versionUrl + href;
+                isos.add(new IsoFile(name, url, -1, null, null));
+            }
         }
         return isos;
     }

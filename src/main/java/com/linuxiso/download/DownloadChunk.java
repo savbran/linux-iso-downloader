@@ -15,8 +15,19 @@ public class DownloadChunk {
         this.endByte = endByte;
     }
 
-    public int getIndex()     { return index; }
-    public long getStartByte(){ return startByte; }
-    public long getEndByte()  { return endByte; }
-    public long getSize()     { return endByte - startByte + 1; }
+    public int getIndex() {
+        return index;
+    }
+
+    public long getStartByte() {
+        return startByte;
+    }
+
+    public long getEndByte() {
+        return endByte;
+    }
+
+    public long getSize() {
+        return endByte - startByte + 1;
+    }
 }

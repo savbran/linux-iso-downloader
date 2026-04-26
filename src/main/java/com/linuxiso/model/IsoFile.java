@@ -20,13 +20,29 @@ public class IsoFile {
         this.checksumAlgorithm = checksumAlgorithm;
     }
 
-    public String getName()               { return name; }
-    public String getUrl()                { return url; }
-    public long getSizeBytes()            { return sizeBytes; }
-    public String getChecksum()           { return checksum; }
-    public String getChecksumAlgorithm()  { return checksumAlgorithm; }
+    public String getName() {
+        return name;
+    }
 
-    /** Human-readable size, e.g. "1.4 GB". */
+    public String getUrl() {
+        return url;
+    }
+
+    public long getSizeBytes() {
+        return sizeBytes;
+    }
+
+    public String getChecksum() {
+        return checksum;
+    }
+
+    public String getChecksumAlgorithm() {
+        return checksumAlgorithm;
+    }
+
+    /**
+     * Human-readable size, e.g. "1.4 GB".
+     */
     public String getFormattedSize() {
         if (sizeBytes < 0) return "Unknown";
         if (sizeBytes >= 1_073_741_824L)
@@ -37,5 +53,7 @@ public class IsoFile {
     }
 
     @Override
-    public String toString() { return name; }
+    public String toString() {
+        return name;
+    }
 }

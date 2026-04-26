@@ -9,9 +9,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.*;
-import java.util.function.LongConsumer;
+import java.util.function.BiConsumer;
 
 /**
  * Downloads a file using multiple concurrent HTTP Range requests for maximum throughput.
@@ -26,13 +28,23 @@ import java.util.function.LongConsumer;
  * </ol>
  *
  * <p>If the server does not support Range requests, falls back to a single-threaded download.
+ * Supports cancellation and resume via {@link #cancel()}, {@link #getLastChunks()}, and
+ * {@link #getCompletedChunkIndices()}.
  */
 public class MultiThreadedDownloader {
 
     public static final int DEFAULT_THREAD_COUNT = 8;
+    public static final long CHUNK_SIZE_BYTES = 50L * 1024 * 1024; // 50 MB
 
     private final HttpClient httpClient;
     private final int threadCount;
+
+    private volatile boolean cancelled = false;
+    private volatile long lastContentLength = -1;
+    private ExecutorService executor;
+    private List<DownloadChunk> lastChunks = List.of();
+    private final Set<Integer> completedChunkIndices = ConcurrentHashMap.newKeySet();
+    private Runnable onChunkCompleted;
 
     public MultiThreadedDownloader() {
         this(DEFAULT_THREAD_COUNT);
@@ -46,16 +58,68 @@ public class MultiThreadedDownloader {
     }
 
     /**
-     * Downloads {@code url} to {@code destination}.
+     * Returns the content-length from the last download, or -1 if not yet known.
+     */
+    public long getLastContentLength() {
+        return lastContentLength;
+    }
+
+    /**
+     * Sets a callback invoked (on a worker thread) each time a chunk completes.
+     */
+    public void setOnChunkCompleted(Runnable onChunkCompleted) {
+        this.onChunkCompleted = onChunkCompleted;
+    }
+
+    /**
+     * Cancels an in-progress download. The download task will throw {@link InterruptedException}.
+     */
+    public void cancel() {
+        cancelled = true;
+        if (executor != null) {
+            executor.shutdownNow();
+        }
+    }
+
+    /**
+     * Returns an unmodifiable view of the chunks used in the last download.
+     */
+    public List<DownloadChunk> getLastChunks() {
+        return Collections.unmodifiableList(lastChunks);
+    }
+
+    /**
+     * Returns an unmodifiable view of chunk indices that completed successfully.
+     */
+    public Set<Integer> getCompletedChunkIndices() {
+        return Collections.unmodifiableSet(completedChunkIndices);
+    }
+
+    /**
+     * Downloads {@code url} to {@code destination}, starting fresh.
      *
-     * @param url           direct download URL of the ISO
-     * @param destination   local path where the file will be saved
-     * @param onProgress    callback invoked with total bytes received so far (may be null)
-     * @throws IOException  on network or I/O error
-     * @throws InterruptedException if a download thread is interrupted
+     * @param url         direct download URL of the ISO
+     * @param destination local path where the file will be saved
+     * @param onProgress  callback receiving {@code (bytesReceived, totalBytes)} (may be null)
      */
     public void download(String url, Path destination,
-                         LongConsumer onProgress) throws IOException, InterruptedException {
+                         BiConsumer<Long, Long> onProgress) throws IOException, InterruptedException {
+        download(url, destination, onProgress, Set.of());
+    }
+
+    /**
+     * Downloads {@code url} to {@code destination}, skipping already-completed chunks for resume.
+     *
+     * @param url         direct download URL of the ISO
+     * @param destination local path where the file will be saved (may already exist partially)
+     * @param onProgress  callback receiving {@code (bytesReceived, totalBytes)} (may be null)
+     * @param skipChunks  indices of chunks already fully downloaded (skip on resume)
+     */
+    public void download(String url, Path destination,
+                         BiConsumer<Long, Long> onProgress,
+                         Set<Integer> skipChunks) throws IOException, InterruptedException {
+        cancelled = false;
+        completedChunkIndices.clear();
 
         long contentLength = getContentLength(url);
 
@@ -64,18 +128,32 @@ public class MultiThreadedDownloader {
             return;
         }
 
-        List<DownloadChunk> chunks = splitIntoChunks(contentLength, threadCount);
-        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        lastContentLength = contentLength;
+
+        lastChunks = splitIntoChunks(contentLength);
+        completedChunkIndices.addAll(skipChunks);
+
+        long alreadyDownloaded = lastChunks.stream()
+                .filter(c -> skipChunks.contains(c.getIndex()))
+                .mapToLong(DownloadChunk::getSize)
+                .sum();
+
+        long[] bytesWritten = {alreadyDownloaded};
+        executor = Executors.newFixedThreadPool(threadCount);
         List<Future<?>> futures = new ArrayList<>();
-        long[] bytesWritten = new long[1];
 
         try (RandomAccessFile raf = new RandomAccessFile(destination.toFile(), "rw")) {
             raf.setLength(contentLength);
 
-            for (DownloadChunk chunk : chunks) {
+            for (DownloadChunk chunk : lastChunks) {
+                if (skipChunks.contains(chunk.getIndex())) {
+                    continue;
+                }
                 futures.add(executor.submit(() -> {
                     try {
                         downloadChunk(url, chunk, raf, bytesWritten, contentLength, onProgress);
+                        completedChunkIndices.add(chunk.getIndex());
+                        if (onChunkCompleted != null) onChunkCompleted.run();
                     } catch (IOException | InterruptedException e) {
                         throw new RuntimeException(e);
                     }
@@ -87,15 +165,22 @@ public class MultiThreadedDownloader {
                 try {
                     f.get();
                 } catch (ExecutionException e) {
+                    if (cancelled) break;
                     throw new IOException("Chunk download failed", e.getCause());
+                } catch (CancellationException e) {
+                    // executor was shut down; chunk was cancelled cleanly
                 }
             }
+        }
+
+        if (cancelled) {
+            throw new InterruptedException("Download cancelled by user");
         }
     }
 
     private void downloadChunk(String url, DownloadChunk chunk, RandomAccessFile raf,
-                                long[] bytesWritten, long total,
-                                LongConsumer onProgress) throws IOException, InterruptedException {
+                               long[] bytesWritten, long total,
+                               BiConsumer<Long, Long> onProgress) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .header("Range", "bytes=" + chunk.getStartByte() + "-" + chunk.getEndByte())
@@ -111,6 +196,7 @@ public class MultiThreadedDownloader {
         try (InputStream in = response.body()) {
             int read;
             while ((read = in.read(buffer)) != -1) {
+                if (cancelled) throw new InterruptedException("Cancelled");
                 synchronized (raf) {
                     raf.seek(position);
                     raf.write(buffer, 0, read);
@@ -119,7 +205,7 @@ public class MultiThreadedDownloader {
                 if (onProgress != null) {
                     synchronized (bytesWritten) {
                         bytesWritten[0] += read;
-                        onProgress.accept(bytesWritten[0]);
+                        onProgress.accept(bytesWritten[0], total);
                     }
                 }
             }
@@ -127,7 +213,7 @@ public class MultiThreadedDownloader {
     }
 
     private void downloadSingleThread(String url, Path destination,
-                                       LongConsumer onProgress) throws IOException, InterruptedException {
+                                      BiConsumer<Long, Long> onProgress) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .GET()
@@ -158,14 +244,15 @@ public class MultiThreadedDownloader {
                 .orElse(false);
     }
 
-    private List<DownloadChunk> splitIntoChunks(long totalBytes, int count) {
+    /**
+     * Splits {@code totalBytes} into fixed {@value CHUNK_SIZE_BYTES}-byte chunks. Public for resume calculation.
+     */
+    public static List<DownloadChunk> splitIntoChunks(long totalBytes) {
         List<DownloadChunk> chunks = new ArrayList<>();
-        long chunkSize = totalBytes / count;
-
-        for (int i = 0; i < count; i++) {
-            long start = i * chunkSize;
-            long end = (i == count - 1) ? totalBytes - 1 : start + chunkSize - 1;
-            chunks.add(new DownloadChunk(i, start, end));
+        int index = 0;
+        for (long start = 0; start < totalBytes; start += CHUNK_SIZE_BYTES) {
+            long end = Math.min(start + CHUNK_SIZE_BYTES - 1, totalBytes - 1);
+            chunks.add(new DownloadChunk(index++, start, end));
         }
         return chunks;
     }

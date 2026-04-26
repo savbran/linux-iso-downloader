@@ -3,7 +3,9 @@
 ## Project overview
 
 **Linux ISO Downloader** — a JavaFX 21 desktop application.
-The user picks a Linux distro → sees available ISOs fetched live from the distro's mirror → selects one → downloads it using multi-threaded HTTP Range requests.
+The user picks a Linux distro → sees available ISOs fetched live from
+the distro's mirror → selects one → downloads it using multithreaded
+HTTP Range requests with cancel/resume support.
 
 **Stack:** Java 21 · JavaFX 21 · Maven · Jsoup (mirror scraping) · JUnit 5
 
@@ -17,6 +19,7 @@ mvn -s ".mvn\settings.xml" compile                                  # compile on
 mvn -s ".mvn\settings.xml" test                                     # run all tests
 mvn -s ".mvn\settings.xml" test -Dtest=MultiThreadedDownloaderTest  # single test class
 mvn -s ".mvn\settings.xml" package                                  # build a JAR
+mvn -s ".mvn\settings.xml" clean package jpackage:jpackage          # build .exe app-image
 ```
 
 Set `JAVA_HOME` before running if not already set:
@@ -29,7 +32,7 @@ $env:JAVA_HOME = "C:\Users\hb2savbranca\tools\java\jdk\jdk21.0.11_10"
 ```
 App.java                        Entry point; loads main.fxml
 ui/MainController.java          Single FXML controller for the whole UI
-resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table, bottom = progress + download button
+resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table, bottom = progress + buttons
 
 model/
   Distro.java                   Enum of 4 supported distros (CACHYOS, DEBIAN, LINUX_MINT, ZORIN_OS)
@@ -42,25 +45,76 @@ service/
     DebianService.java          Parses Apache directory listing with Jsoup
     CachyOSService.java         Same pattern
     LinuxMintService.java       Two-level: first finds latest version dir, then lists ISOs
-    ZorinOSService.java         TODO: ZorinOS has no standard dir listing — needs custom scraping
+    ZorinOSService.java         Two-level: scans all version dirs (15/, 16/, …) at mirror.23m.com/zorinos/isos/
 
 download/
   DownloadChunk.java            Byte-range value object (index, startByte, endByte)
-  MultiThreadedDownloader.java  HEAD → Range split → parallel download with RandomAccessFile
+  MultiThreadedDownloader.java  HEAD → 50 MB chunk split → parallel download with RandomAccessFile
+                                Supports cancel() and resume via skipChunks. Fires onChunkCompleted callback.
+  DownloadProgressFile.java     Reads/writes <file>.ldprogress alongside partial ISOs for persistent resume.
+                                Format: Java .properties (url, totalBytes, threadCount, completedChunks).
 ```
 
 ### Data flow
 
-1. User selects `Distro` → `MainController` calls `DistroService.fetchAvailableIsos()` on a virtual thread (`Thread.ofVirtual()`)
+1. User selects `Distro` → `MainController` calls
+  `DistroService.fetchAvailableIsos()` on a virtual thread (`Thread.ofVirtual()`)
+
 2. Result populates the `TableView<IsoFile>`
-3. User selects an ISO + clicks Download → `DirectoryChooser` → `MultiThreadedDownloader.download(url, path, progressCallback)` on a virtual thread
-4. Progress updates are dispatched back to JavaFX thread via `Platform.runLater()`
+
+3. User selects an ISO → `MainController` checks `<lastDir>/<isoName>.ldprogress` via
+  `DownloadProgressFile.load()` and updates the progress bar and status label immediately.
+
+4. User clicks Download → `DirectoryChooser` (defaults to last used dir, saved in `java.util.prefs.Preferences`):
+   - If `.ldprogress` found for the URL → dialog: Resume / Restart
+   - If ISO file exists without `.ldprogress` → dialog: Overwrite / Cancel
+   - Otherwise → fresh download
+
+5. `MultiThreadedDownloader.download(url, path, BiConsumer<Long,Long>, skipChunks)` runs on a virtual thread.
+   After each completed chunk, `onChunkCompleted` callback saves updated `.ldprogress` to disk.
+
+6. Progress updates dispatched to JavaFX thread via `Platform.runLater()`.
+   Format: `< 1 MB → "X KB"`, `< 1 GB → "X.XXX MB"`, `≥ 1 GB → "X.XXX GB"`.
+
+7. On success: `.ldprogress` deleted. On cancel: `.ldprogress` kept for future resume.
 
 ## Key conventions
 
-- **All network I/O on virtual threads** (`Thread.ofVirtual().start(task)`), never on the JavaFX Application Thread.
-- **`DistroService` is the extension point** — add a new distro by: (1) adding an entry to `Distro` enum, (2) implementing `DistroService`, (3) registering it in `MainController.initialize()`.
-- **Multi-threaded download** uses `RandomAccessFile.seek()` + `synchronized(raf)` to write chunks directly at their file offset, avoiding any reassembly step. Falls back to single-thread if server doesn't send `accept-ranges: bytes`.
-- **No DI framework** — services are instantiated directly in `MainController`. Keep this simple unless the project grows significantly.
-- **FXML lives at** `src/main/resources/com/linuxiso/main.fxml` — same package path as `App.java` so `App.class.getResource("main.fxml")` resolves correctly.
-- Java module: `module-info.java` is at `src/main/java/module-info.java`; `com.linuxiso.ui` must stay `open` for FXML reflection.
+- **All network I/O on virtual threads** (`Thread.ofVirtual().start(task)`),
+  never on the JavaFX Application Thread.
+
+- **`DistroService` is the extension point** — add a new distro by: (1) adding
+  an entry to `Distro` enum, (2) implementing `DistroService`,
+  (3) registering it in `MainController.initialize()`.
+
+- **Chunk size is fixed at 50 MB** (`MultiThreadedDownloader.CHUNK_SIZE_BYTES`).
+  8 threads download concurrently (`DEFAULT_THREAD_COUNT`). This gives fine-grained
+  resume: at most 50 MB is re-downloaded after an interruption.
+
+- **Multithreaded download** uses `RandomAccessFile.seek()` + `synchronized(raf)`
+  to write chunks directly at their file offset, avoiding any reassembly step.
+  Falls back to single-thread if server doesn't send `accept-ranges: bytes`.
+
+- **Cancel/Resume**: `MultiThreadedDownloader.cancel()` sets a volatile flag and
+  shuts down the executor. `DownloadProgressFile` persists completed chunk indices
+  to disk so resume works across app restarts.
+
+- **`splitIntoChunks(long totalBytes)` is public static** — used by both the
+  downloader and `MainController.computeAlreadyDownloaded()` to avoid duplicated logic.
+
+- **Last download directory** is persisted via `java.util.prefs.Preferences`
+  (key `lastDownloadDir`) so `DirectoryChooser` reopens in the right place.
+
+- **No DI framework** — services are instantiated directly in `MainController`.
+  Keep this simple unless the project grows significantly.
+
+- **FXML lives at** `src/main/resources/com/linuxiso/main.fxml` — same package
+  path as `App.java` so `App.class.getResource("main.fxml")` resolves correctly.
+
+- Java module: `module-info.java` is at `src/main/java/module-info.java`;
+  `com.linuxiso.ui` must stay `open` for FXML reflection.
+  Required modules include `java.prefs` and `jdk.crypto.ec` (needed for ECDSA mirrors).
+
+- **jpackage** produces a self-contained `app-image` under `target/installer/`.
+  `jdk.crypto.ec` and `jdk.crypto.cryptoki` are explicitly added via `<addModules>`
+  in `pom.xml` to support HTTPS mirrors using ECDSA certificates (e.g. Let's Encrypt E8).

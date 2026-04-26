@@ -79,6 +79,60 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
             </plugin>
+
+            <!-- Clean also target/installer on mvn clean -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+                <version>3.3.2</version>
+                <configuration>
+                    <filesets>
+                        <fileset>
+                            <directory>${project.build.directory}/installer</directory>
+                        </fileset>
+                    </filesets>
+                </configuration>
+            </plugin>
+
+            <!-- Copy runtime deps to target/lib for jpackage -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <id>copy-dependencies</id>
+                        <phase>package</phase>
+                        <goals><goal>copy-dependencies</goal></goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/lib</outputDirectory>
+                            <includeScope>runtime</includeScope>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Package: mvn package jpackage:jpackage -->
+            <plugin>
+                <groupId>org.panteleyev</groupId>
+                <artifactId>jpackage-maven-plugin</artifactId>
+                <version>1.6.0</version>
+                <configuration>
+                    <name>Linux ISO Downloader</name>
+                    <appVersion>1.0</appVersion>
+                    <type>APP_IMAGE</type>
+                    <module>com.linuxiso/com.linuxiso.App</module>
+                    <addModules>
+                        <addModule>jdk.crypto.ec</addModule>
+                        <addModule>jdk.crypto.cryptoki</addModule>
+                    </addModules>
+                    <modulePaths>
+                        <modulePath>${project.build.directory}/lib</modulePath>
+                        <modulePath>${project.build.directory}/${project.artifactId}-${project.version}.jar</modulePath>
+                    </modulePaths>
+                    <destination>${project.build.directory}/installer</destination>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>

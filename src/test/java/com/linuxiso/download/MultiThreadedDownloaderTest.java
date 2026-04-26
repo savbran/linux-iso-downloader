@@ -8,35 +8,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MultiThreadedDownloaderTest {
 
-    private final MultiThreadedDownloader downloader = new MultiThreadedDownloader(4);
-
     @Test
-    void splitIntoChunks_producesCorrectBoundaries() throws Exception {
-        // Access via reflection since splitIntoChunks is private
-        var method = MultiThreadedDownloader.class
-                .getDeclaredMethod("splitIntoChunks", long.class, int.class);
-        method.setAccessible(true);
-
-        @SuppressWarnings("unchecked")
-        List<DownloadChunk> chunks = (List<DownloadChunk>) method.invoke(downloader, 100L, 4);
+    void splitIntoChunks_producesCorrectBoundaries() {
+        // 3 chunks of 50 MB + 1 smaller remainder
+        long total = MultiThreadedDownloader.CHUNK_SIZE_BYTES * 3 + 1024;
+        List<DownloadChunk> chunks = MultiThreadedDownloader.splitIntoChunks(total);
 
         assertEquals(4, chunks.size());
-        assertEquals(0,  chunks.get(0).getStartByte());
-        assertEquals(24, chunks.get(0).getEndByte());
-        assertEquals(25, chunks.get(1).getStartByte());
-        assertEquals(99, chunks.get(3).getEndByte(), "Last chunk must reach end of file");
+        assertEquals(0, chunks.getFirst().getStartByte());
+        assertEquals(MultiThreadedDownloader.CHUNK_SIZE_BYTES - 1, chunks.getFirst().getEndByte());
+        assertEquals(total - 1, chunks.getLast().getEndByte(),
+                "Last chunk must reach end of file");
     }
 
     @Test
-    void chunkSize_isConsistent() throws Exception {
-        var method = MultiThreadedDownloader.class
-                .getDeclaredMethod("splitIntoChunks", long.class, int.class);
-        method.setAccessible(true);
-
-        @SuppressWarnings("unchecked")
-        List<DownloadChunk> chunks = (List<DownloadChunk>) method.invoke(downloader, 1000L, 4);
+    void chunkSize_isConsistent() {
+        long total = MultiThreadedDownloader.CHUNK_SIZE_BYTES * 5 + 999;
+        List<DownloadChunk> chunks = MultiThreadedDownloader.splitIntoChunks(total);
 
         long totalCovered = chunks.stream().mapToLong(DownloadChunk::getSize).sum();
-        assertEquals(1000L, totalCovered, "Chunks must cover the entire file exactly");
+        assertEquals(total, totalCovered, "Chunks must cover the entire file exactly");
     }
 }

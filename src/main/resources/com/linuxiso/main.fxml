@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<?import javafx.scene.layout.*?>
 <?import javafx.scene.control.*?>
-<?import javafx.geometry.Insets?>
-
+<?import javafx.scene.layout.*?>
 <BorderPane xmlns="http://javafx.com/javafx/21"
             xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="com.linuxiso.ui.MainController"
@@ -11,26 +9,26 @@
 
     <top>
         <Label text="Linux ISO Downloader"
-               style="-fx-font-size: 20px; -fx-font-weight: bold; -fx-padding: 15 15 5 15;"/>
+               style="-fx-font-size: 20px; -fx-font-weight: bold; -fx-padding: 15 15 5 15;" />
     </top>
 
     <left>
         <VBox spacing="8" style="-fx-padding: 15;">
-            <Label text="Distribution" style="-fx-font-weight: bold;"/>
-            <ListView fx:id="distroListView" prefWidth="190" prefHeight="300"/>
+            <Label text="Distribution" style="-fx-font-weight: bold;" />
+            <ListView fx:id="distroListView" prefWidth="190" prefHeight="300" />
         </VBox>
     </left>
 
     <center>
         <VBox spacing="8" style="-fx-padding: 15 15 15 0;">
-            <Label text="Available ISOs" style="-fx-font-weight: bold;"/>
+            <Label text="Available ISOs" style="-fx-font-weight: bold;" />
             <TableView fx:id="isoTableView" VBox.vgrow="ALWAYS">
                 <columns>
-                    <TableColumn fx:id="nameColumn" text="File name" prefWidth="380"/>
-                    <TableColumn fx:id="sizeColumn" text="Size"      prefWidth="100"/>
+                    <TableColumn fx:id="nameColumn" text="File name" prefWidth="380" />
+                    <TableColumn fx:id="sizeColumn" text="Size" prefWidth="100" />
                 </columns>
                 <placeholder>
-                    <Label text="Select a distribution to see available ISOs"/>
+                    <Label text="Select a distribution to see available ISOs" />
                 </placeholder>
             </TableView>
         </VBox>
@@ -38,14 +36,24 @@
 
     <bottom>
         <VBox spacing="8" style="-fx-padding: 10 15 15 15;">
-            <ProgressBar fx:id="downloadProgress" maxWidth="Infinity" progress="0"/>
-            <Label fx:id="statusLabel" text="Select a distribution to begin."/>
-            <Button fx:id="downloadButton"
-                    text="⬇  Download selected ISO"
-                    onAction="#onDownloadClicked"
-                    disable="true"
-                    maxWidth="Infinity"
-                    style="-fx-font-size: 14px;"/>
+            <ProgressBar fx:id="downloadProgress" maxWidth="Infinity" progress="0" />
+            <Label fx:id="statusLabel" text="Select a distribution to begin." />
+            <HBox spacing="8">
+                <Button fx:id="downloadButton"
+                        text="⬇  Download selected ISO"
+                        onAction="#onDownloadClicked"
+                        disable="true"
+                        style="-fx-font-size: 14px;"
+                        HBox.hgrow="ALWAYS"
+                        maxWidth="Infinity" />
+                <Button fx:id="cancelButton"
+                        text="⏹  Cancel"
+                        onAction="#onCancelClicked"
+                        visible="false"
+                        managed="false"
+                        style="-fx-font-size: 14px;"
+                        minWidth="120" />
+            </HBox>
         </VBox>
     </bottom>
 

@@ -2,6 +2,7 @@ module com.linuxiso {
     requires javafx.controls;
     requires javafx.fxml;
     requires java.net.http;
+    requires java.prefs;
     requires org.jsoup;
 
     opens com.linuxiso to javafx.fxml;
