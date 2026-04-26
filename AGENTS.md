@@ -2,11 +2,16 @@
 
 ## Project context
 
-Java 21 + JavaFX 21 desktop app. Users pick a Linux distro, browse available ISOs
-fetched live from public mirrors, and download them with multi-threaded HTTP
-Range requests.
+This is a Java 21 + JavaFX 21 desktop application that allows users to select
+a Linux distribution, browse available ISO files fetched live from public mirrors
+and show them in a table. Each ISO entry includes details like name and size.
+When the user selects an ISO to download, the app starts a multithreaded
+download using HTTP Range requests to fetch the file in parallel chunks.
+The app supports canceling and resuming downloads, and it persists download
+progress to disk so that users can resume after closing the app.
 
-See `.github/copilot-instructions.md` for full architecture, build commands, and coding conventions.
+See `.github/copilot-instructions.md` for full architecture, build commands,
+and coding conventions.
 
 ## Available prompt skills
 
