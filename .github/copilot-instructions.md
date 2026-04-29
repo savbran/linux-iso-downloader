@@ -43,7 +43,7 @@ service/
   DistroService.java            Interface: List<IsoFile> fetchAvailableIsos()
   impl/
     DebianService.java          Parses Apache directory listing with Jsoup
-    CachyOSService.java         Same pattern
+    CachyOSService.java         Recursive: scans all subdirs under https://mirror.cachyos.org/ISO/desktop/
     LinuxMintService.java       Two-level: first finds latest version dir, then lists ISOs
     ZorinOSService.java         Two-level: scans all version dirs (15/, 16/, …) at mirror.23m.com/zorinos/isos/
 

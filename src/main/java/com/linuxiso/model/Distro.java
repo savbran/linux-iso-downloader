@@ -7,7 +7,7 @@ public enum Distro {
 
     CACHYOS(
             "CachyOS",
-            "https://mirror.cachyos.org/ISO/"
+            "https://mirror.cachyos.org/ISO/desktop/"
     ),
     DEBIAN(
             "Debian",

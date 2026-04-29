@@ -27,6 +27,10 @@ The ISO scraper for a Linux distribution is broken or returning no results.
 - ZorinOS uses `https://mirror.23m.com/zorinos/isos/` — two-level Apache directory
   listing (version dirs like `15/`, `16/`); scan all version subdirs for `.iso` files
 
+- CachyOS uses `https://mirror.cachyos.org/ISO/desktop/` — recursive Apache
+  directory listing; first collect `a[href$=.iso]` at each level, then recurse
+  into `a[href$=/]` subdirs (skip `../` and absolute links)
+
 ## Distro to fix
 
 <!-- Replace -->
