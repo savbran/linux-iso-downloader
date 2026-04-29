@@ -68,6 +68,33 @@ public class MainController {
                     downloadButton.setDisable(sel == null);
                     refreshProgressForSelection(sel);
                 });
+
+        isoTableView.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2
+                    && isoTableView.getSelectionModel().getSelectedItem() != null) {
+                onDownloadClicked();
+            }
+        });
+
+        // Right-click context menu: show "Rimuovi" only if the ISO file is on disk
+        ContextMenu contextMenu = new ContextMenu();
+        MenuItem removeItem = new MenuItem("🗑  Rimuovi file");
+        removeItem.setOnAction(e -> onRemoveSelectedIso());
+        contextMenu.getItems().add(removeItem);
+
+        isoTableView.setOnContextMenuRequested(event -> {
+            IsoFile sel = isoTableView.getSelectionModel().getSelectedItem();
+            if (sel == null) { contextMenu.hide(); return; }
+            String lastDir = prefs.get(PREF_LAST_DIR, null);
+            if (lastDir == null) { contextMenu.hide(); return; }
+            Path isoPath = Path.of(lastDir).resolve(sel.getName());
+            if (Files.exists(isoPath)) {
+                contextMenu.show(isoTableView, event.getScreenX(), event.getScreenY());
+            } else {
+                contextMenu.hide();
+            }
+            event.consume();
+        });
     }
 
     /** Updates progress bar, status label and status indicator for the selected ISO. */
@@ -277,6 +304,27 @@ public class MainController {
         });
 
         Thread.ofVirtual().start(task);
+    }
+
+    /** Deletes the selected ISO file (and its .ldprogress if present) from disk, then resets the UI. */
+    private void onRemoveSelectedIso() {
+        IsoFile sel = isoTableView.getSelectionModel().getSelectedItem();
+        if (sel == null) return;
+        String lastDir = prefs.get(PREF_LAST_DIR, null);
+        if (lastDir == null) return;
+
+        Path isoPath = Path.of(lastDir).resolve(sel.getName());
+        try {
+            Files.deleteIfExists(DownloadProgressFile.progressPath(isoPath));
+            Files.deleteIfExists(isoPath);
+        } catch (Exception e) {
+            statusLabel.setText("Errore durante la rimozione: " + e.getMessage());
+            setStatusLight(Color.RED);
+            return;
+        }
+        downloadProgress.setProgress(0);
+        statusLabel.setText("");
+        setStatusLight(null);
     }
 
     @FXML

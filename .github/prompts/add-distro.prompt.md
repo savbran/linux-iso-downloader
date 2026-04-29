@@ -14,8 +14,16 @@ Add a new Linux distribution to the ISO downloader.
 2. Create `src/main/java/com/linuxiso/service/impl/<DistroName>Service.java`:
    - Implement `DistroService`
    - Use Jsoup to parse the mirror's HTML directory listing
-   - Follow the same pattern as `DebianService` (single-level) or `LinuxMintService` (two-level, version sub-dirs)
-   - Return `List<IsoFile>` with name, url, and size if available
+   - Pattern reference:
+     - Single Apache listing → `DebianService` (but note: Debian uses HEAD requests for size;
+       for standard Apache auto-index prefer `ApacheDirParser.sizeFromRow(link)`)
+     - Two-level version subdirs → `LinuxMintService` or `ZorinOSService`
+     - Recursive date/name subdirs → `CachyOSService`
+   - Use `ApacheDirParser.sizeFromRow(link)` to extract file size from Apache/nginx listings
+     (handles table, `<pre>`, `&nbsp;`, SI units `3.2G` and IEC units `2.8 GiB`)
+   - If the mirror page has no size info, do a HEAD request: `HttpURLConnection` with `HEAD`
+     method on each ISO URL to read `Content-Length`
+   - Return `List<IsoFile>` with name, url, and size
 
 3. Register the new service in `MainController.initialize()`:
    ```java

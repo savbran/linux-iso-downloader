@@ -39,7 +39,8 @@ public class CachyOSService implements DistroService {
             String href = link.attr("href");
             String name = link.text();
             String url  = href.startsWith("http") ? href : dirUrl + href;
-            isos.add(new IsoFile(name, url, -1, null, null));
+            long size   = ApacheDirParser.sizeFromRow(link);
+            isos.add(new IsoFile(name, url, size, null, null));
         }
 
         // Recurse into subdirectories (relative links ending with /, skip parent "../")

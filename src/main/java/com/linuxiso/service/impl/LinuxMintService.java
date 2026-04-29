@@ -37,9 +37,11 @@ public class LinuxMintService implements DistroService {
 
         for (Element link : versionPage.select("a[href$=.iso]")) {
             String href = link.attr("href");
-            String name = link.text();
+            String name = href.contains("/") ? href.substring(href.lastIndexOf('/') + 1) : href;
+            if (name.isBlank()) continue;
             String url  = href.startsWith("http") ? href : versionUrl + href;
-            isos.add(new IsoFile(name, url, -1, null, null));
+            long size   = ApacheDirParser.sizeFromRow(link);
+            isos.add(new IsoFile(name, url, size, null, null));
         }
         return isos;
     }

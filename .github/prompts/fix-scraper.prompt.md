@@ -27,13 +27,20 @@ The ISO scraper for a Linux distribution is broken or returning no results.
 - ZorinOS uses `https://mirror.23m.com/zorinos/isos/` — two-level Apache directory
   listing (version dirs like `15/`, `16/`); scan all version subdirs for `.iso` files
 
-- CachyOS uses `https://mirror.cachyos.org/ISO/desktop/` — recursive Apache
-  directory listing; first collect `a[href$=.iso]` at each level, then recurse
-  into `a[href$=/]` subdirs (skip `../` and absolute links)
+- CachyOS uses `https://mirror.cachyos.org/ISO/desktop/` — recursive scanning of
+  **date-named subdirs** (e.g. `260308/`, `260426/`); each subdir is a table-based
+  listing with IEC sizes (`"2.8 GiB"`). `ApacheDirParser` handles IEC format automatically.
+  New date folders are picked up automatically without code changes.
 
 - Debian uses `https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/`
-  — single-level Apache directory listing of **Debian Live** ISOs (`.iso` files);
-  select `a[href$=.iso]` directly, no subdirectory traversal needed
+  — **custom HTML page** (NOT an Apache auto-index), `<ul><li>` structure with no
+  size column. `DebianService` does one **HEAD request per ISO** to read
+  `Content-Length`. If size is always `-1`, check that the HEAD request succeeds
+  (server redirect / HTTPS cert issue).
+
+- `ApacheDirParser` (shared utility in `service/impl/`) handles size extraction for
+  Apache table (`<tr>/<td>`), `<pre>`/nginx inline text, `&nbsp;` (U+00A0) padding,
+  SI units (`3.2G`) and IEC units (`2.8 GiB`).
 
 ## Distro to fix
 

@@ -42,10 +42,14 @@ model/
 service/
   DistroService.java            Interface: List<IsoFile> fetchAvailableIsos()
   impl/
-    DebianService.java          Parses Apache directory listing with Jsoup; mirror: https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/ (Debian Live ISOs)
-    CachyOSService.java         Recursive: scans all subdirs under https://mirror.cachyos.org/ISO/desktop/
+    DebianService.java          Custom HTML page (not Apache listing); mirror: https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/
+                                Size unavailable in HTML → one HEAD request per ISO to read Content-Length.
+    CachyOSService.java         Recursive: scans all date-named subdirs (e.g. 260308/, 260426/) under
+                                https://mirror.cachyos.org/ISO/desktop/ — table listing with IEC sizes ("2.8 GiB").
     LinuxMintService.java       Two-level: first finds latest version dir, then lists ISOs
     ZorinOSService.java         Two-level: scans all version dirs (15/, 16/, …) at mirror.23m.com/zorinos/isos/
+    ApacheDirParser.java        Shared utility for parsing file sizes from Apache/nginx directory listings.
+                                Handles: table <td> cells, <pre>/nginx text nodes, &nbsp; (U+00A0), IEC units ("GiB").
 
 download/
   DownloadChunk.java            Byte-range value object (index, startByte, endByte)
@@ -55,6 +59,17 @@ download/
                                 Format: Java .properties (url, totalBytes, threadCount, completedChunks).
 ```
 
+### UI behaviour
+
+- **Status indicator** (`Circle` next to `statusLabel`): colour-coded download/file state:
+  - 🟢 `LIMEGREEN` — download completed successfully, or full file already on disk
+  - 🟡 `GOLD`      — download cancelled by user, or partial file (.ldprogress) found on disk
+  - 🔴 `RED`       — download interrupted by server/network error, or file read error
+  - hidden         — no file on disk; during active download; on distro change
+- **Double-click** on a table row triggers `onDownloadClicked()` (same as the Download button).
+- **Right-click** on a row whose ISO is on disk shows a context menu with **"🗑 Rimuovi file"**,
+  which deletes the ISO and its `.ldprogress`, then resets the status bar.
+
 ### Data flow
 
 1. User selects `Distro` → `MainController` calls
@@ -63,9 +78,10 @@ download/
 2. Result populates the `TableView<IsoFile>`
 
 3. User selects an ISO → `MainController` checks `<lastDir>/<isoName>.ldprogress` via
-  `DownloadProgressFile.load()` and updates the progress bar and status label immediately.
+  `DownloadProgressFile.load()` and updates the progress bar, status label **and status
+  indicator Circle** immediately (🟢 full file, 🟡 partial, hidden if absent).
 
-4. User clicks Download → `DirectoryChooser` (defaults to last used dir, saved in `java.util.prefs.Preferences`):
+4. User clicks Download (or **double-clicks** the row) → `DirectoryChooser` (defaults to last used dir, saved in `java.util.prefs.Preferences`):
    - If `.ldprogress` found for the URL → dialog: Resume / Restart
    - If ISO file exists without `.ldprogress` → dialog: Overwrite / Cancel
    - Otherwise → fresh download
@@ -107,6 +123,17 @@ download/
 
 - **No DI framework** — services are instantiated directly in `MainController`.
   Keep this simple unless the project grows significantly.
+
+- **Status indicator** is a `javafx.scene.shape.Circle` (radius 7) placed left of `statusLabel`
+  in an `HBox`. Managed via `setStatusLight(Color)` in `MainController` — always call this
+  together with `statusLabel.setText()` to keep them in sync. Never leave a stale colour
+  from a previous operation.
+
+- **ISO name is always derived from the href** (last path segment), not from `link.text()`,
+  which can be anything (`"GNOME"`, `"KDE"`, empty string, …) depending on the mirror page.
+
+- **Deduplication**: Apache listings have two `<a href=".iso">` per file (icon + text).
+  Use a `LinkedHashSet<String> seen` on the href to avoid duplicate entries in the table.
 
 - **FXML lives at** `src/main/resources/com/linuxiso/main.fxml` — same package
   path as `App.java` so `App.class.getResource("main.fxml")` resolves correctly.
