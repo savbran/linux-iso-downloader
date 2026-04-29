@@ -11,7 +11,7 @@ public enum Distro {
     ),
     DEBIAN(
             "Debian",
-            "https://cdimage.debian.org/debian-cd/current/amd64/iso-dvd/"
+            "https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/"
     ),
     LINUX_MINT(
             "Linux Mint",

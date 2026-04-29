@@ -2,6 +2,7 @@
 
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
+<?import javafx.scene.shape.Circle?>
 <BorderPane xmlns="http://javafx.com/javafx/21"
             xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="com.linuxiso.ui.MainController"
@@ -37,7 +38,11 @@
     <bottom>
         <VBox spacing="8" style="-fx-padding: 10 15 15 15;">
             <ProgressBar fx:id="downloadProgress" maxWidth="Infinity" progress="0" />
-            <Label fx:id="statusLabel" text="Select a distribution to begin." />
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <Circle fx:id="statusIndicator" radius="7"
+                        fill="transparent" visible="false" managed="false" />
+                <Label fx:id="statusLabel" text="Select a distribution to begin." />
+            </HBox>
             <HBox spacing="8">
                 <Button fx:id="downloadButton"
                         text="⬇  Download selected ISO"

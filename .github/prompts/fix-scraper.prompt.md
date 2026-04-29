@@ -31,6 +31,10 @@ The ISO scraper for a Linux distribution is broken or returning no results.
   directory listing; first collect `a[href$=.iso]` at each level, then recurse
   into `a[href$=/]` subdirs (skip `../` and absolute links)
 
+- Debian uses `https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/`
+  — single-level Apache directory listing of **Debian Live** ISOs (`.iso` files);
+  select `a[href$=.iso]` directly, no subdirectory traversal needed
+
 ## Distro to fix
 
 <!-- Replace -->

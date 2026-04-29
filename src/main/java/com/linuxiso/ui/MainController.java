@@ -13,6 +13,8 @@ import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
 import javafx.stage.DirectoryChooser;
 
 import java.io.File;
@@ -33,6 +35,7 @@ public class MainController {
     @FXML private TableColumn<IsoFile, String> nameColumn;
     @FXML private TableColumn<IsoFile, String> sizeColumn;
     @FXML private ProgressBar                  downloadProgress;
+    @FXML private Circle                       statusIndicator;
     @FXML private Label                        statusLabel;
     @FXML private Button                       downloadButton;
     @FXML private Button                       cancelButton;
@@ -67,48 +70,63 @@ public class MainController {
                 });
     }
 
-    /** Updates progress bar and status label if a partial download exists for the given ISO. */
+    /** Updates progress bar, status label and status indicator for the selected ISO. */
     private void refreshProgressForSelection(IsoFile iso) {
         if (iso == null) {
             downloadProgress.setProgress(0);
+            statusLabel.setText("");
+            setStatusLight(null);
             return;
         }
         String lastDir = prefs.get(PREF_LAST_DIR, null);
-        if (lastDir == null) return;
+        if (lastDir == null) {
+            statusLabel.setText("Seleziona una cartella di download per vedere lo stato.");
+            setStatusLight(null);
+            return;
+        }
 
         Path candidate = Path.of(lastDir).resolve(iso.getName());
         DownloadProgressFile.load(candidate).ifPresentOrElse(state -> {
             if (!state.url().equals(iso.getUrl())) {
                 downloadProgress.setProgress(0);
+                statusLabel.setText("");
+                setStatusLight(null);
                 return;
             }
+            // Partial download — yellow indicator
             long already = computeAlreadyDownloaded(state.completedChunks(), state.totalBytes(), state.threadCount());
             double pct   = (double) already / state.totalBytes();
             downloadProgress.setProgress(pct);
+            setStatusLight(Color.GOLD);
             statusLabel.setText("Parzialmente scaricato: " + formatBytes(already)
                     + " / " + formatBytes(state.totalBytes())
                     + " (" + String.format("%.1f", pct * 100) + "%)");
         }, () -> {
-            // No progress file — if the full file exists, show 100% with actual size
+            // No progress file — check if the full file exists on disk
             Path isoPath = Path.of(lastDir).resolve(iso.getName());
             if (Files.exists(isoPath) && !Files.exists(DownloadProgressFile.progressPath(isoPath))) {
                 try {
                     long actualSize = Files.size(isoPath);
                     downloadProgress.setProgress(1.0);
+                    setStatusLight(Color.LIMEGREEN);
                     statusLabel.setText("File già presente: " + isoPath.getFileName()
                             + "  (" + formatBytes(actualSize) + ")");
                 } catch (Exception e) {
                     downloadProgress.setProgress(1.0);
-                    statusLabel.setText("File già presente: " + isoPath);
+                    setStatusLight(Color.RED);
+                    statusLabel.setText("Errore lettura file: " + isoPath.getFileName());
                 }
             } else {
                 downloadProgress.setProgress(0);
+                statusLabel.setText("");
+                setStatusLight(null);
             }
         });
     }
 
     private void loadIsos(Distro distro) {
         statusLabel.setText("Fetching ISO list for " + distro.getDisplayName() + "…");
+        setStatusLight(null);
         isoTableView.setItems(FXCollections.emptyObservableList());
         downloadButton.setDisable(true);
 
@@ -207,6 +225,7 @@ public class MainController {
         downloadButton.setText("⬇  Download selected ISO");
         downloadProgress.setProgress(0);
         statusLabel.setText("Starting download…");
+        setStatusLight(null);
         cancelButton.setVisible(true);
         cancelButton.setManaged(true);
 
@@ -231,6 +250,7 @@ public class MainController {
             DownloadProgressFile.delete(finalDest);
             statusLabel.setText("Download complete: " + finalDest);
             downloadProgress.setProgress(1.0);
+            setStatusLight(Color.LIMEGREEN);
             downloadButton.setDisable(false);
             cancelButton.setVisible(false);
             cancelButton.setManaged(false);
@@ -247,10 +267,13 @@ public class MainController {
             cancelButton.setManaged(false);
             downloadButton.setDisable(false);
 
-            statusLabel.setText(wasCancelled
-                    ? "Download annullato. Riseleziona la stessa ISO per riprendere."
-                    : "Download failed: " + ex.getMessage());
-            refreshProgressForSelection(isoTableView.getSelectionModel().getSelectedItem());
+            if (wasCancelled) {
+                setStatusLight(Color.GOLD);
+                statusLabel.setText("Download annullato. Riseleziona la stessa ISO per riprendere.");
+            } else {
+                setStatusLight(Color.RED);
+                statusLabel.setText("Download interrotto: " + ex.getMessage());
+            }
         });
 
         Thread.ofVirtual().start(task);
@@ -264,6 +287,7 @@ public class MainController {
         cancelButton.setVisible(false);
         cancelButton.setManaged(false);
         downloadButton.setDisable(false);
+        setStatusLight(Color.GOLD);
         statusLabel.setText("Download annullato. Riseleziona la stessa ISO per riprendere.");
     }
 
@@ -273,6 +297,18 @@ public class MainController {
                 .filter(c -> completed.contains(c.getIndex()))
                 .mapToLong(DownloadChunk::getSize)
                 .sum();
+    }
+
+    /** Shows a green (success), red (error) or hides the status indicator light. */
+    private void setStatusLight(Color color) {
+        if (color == null) {
+            statusIndicator.setVisible(false);
+            statusIndicator.setManaged(false);
+        } else {
+            statusIndicator.setFill(color);
+            statusIndicator.setVisible(true);
+            statusIndicator.setManaged(true);
+        }
     }
 
     private static String formatBytes(long bytes) {
