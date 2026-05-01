@@ -33,10 +33,11 @@ The ISO scraper for a Linux distribution is broken or returning no results.
   New date folders are picked up automatically without code changes.
 
 - Debian uses `https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/`
-  — **custom HTML page** (NOT an Apache auto-index), `<ul><li>` structure with no
-  size column. `DebianService` does one **HEAD request per ISO** to read
-  `Content-Length`. If size is always `-1`, check that the HEAD request succeeds
-  (server redirect / HTTPS cert issue).
+  — Apache auto-index. `DebianService` tries `ApacheDirParser.sizeFromRow(link)` first;
+  only fires **parallel HEAD requests** (virtual threads, 10 s timeout per ISO) for entries
+  whose size was not found in the HTML. Pattern: collect futures → `pool.shutdown()` →
+  `f.get(10, TimeUnit.SECONDS)` loop (never block forever).
+  If sizes are still `-1`, check that HEAD requests succeed (HTTPS cert / redirect issue).
 
 - `ApacheDirParser` (shared utility in `service/impl/`) handles size extraction for
   Apache table (`<tr>/<td>`), `<pre>`/nginx inline text, `&nbsp;` (U+00A0) padding,

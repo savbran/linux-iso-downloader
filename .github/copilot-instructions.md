@@ -23,9 +23,15 @@ mvn -s ".mvn\settings.xml" clean package jpackage:jpackage          # build .exe
 ```
 
 Set `JAVA_HOME` before running if not already set:
+```bash
+# Bash / Git Bash
+export JAVA_HOME="C:/Users/hb2savbranca/tools/java/jdk/jdk21.0.11_10"
+```
 ```powershell
+# PowerShell
 $env:JAVA_HOME = "C:\Users\hb2savbranca\tools\java\jdk\jdk21.0.11_10"
 ```
+> ⚠️ Do NOT mix syntaxes: `$env:...` is PowerShell-only and will fail in Git Bash.
 
 ## Architecture
 
@@ -42,8 +48,11 @@ model/
 service/
   DistroService.java            Interface: List<IsoFile> fetchAvailableIsos()
   impl/
-    DebianService.java          Custom HTML page (not Apache listing); mirror: https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/
-                                Size unavailable in HTML → one HEAD request per ISO to read Content-Length.
+    DebianService.java          Apache auto-index at https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/
+                                Tries ApacheDirParser.sizeFromRow() first (zero extra requests if sizes are in HTML).
+                                Falls back to parallel HEAD requests (one virtual thread per ISO, 10 s timeout each)
+                                for any ISO whose size could not be read from HTML.
+                                Uses pool.shutdown() before f.get() loop to avoid try-with-resources blocking.
     CachyOSService.java         Recursive: scans all date-named subdirs (e.g. 260308/, 260426/) under
                                 https://mirror.cachyos.org/ISO/desktop/ — table listing with IEC sizes ("2.8 GiB").
     LinuxMintService.java       Two-level: first finds latest version dir, then lists ISOs
