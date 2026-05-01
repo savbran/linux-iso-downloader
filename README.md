@@ -3,7 +3,7 @@
 A JavaFX 21 desktop application to browse and download Linux ISO images
 from official mirrors using multithreaded HTTP Range requests with cancel/resume support.
 
-**Supported distros:** CachyOS · Debian (Live) · Linux Mint · ZorinOS
+**Supported distros:** CachyOS · Debian (Live) · Linux Mint · Ubuntu Desktop LTS · ZorinOS
 
 ---
 

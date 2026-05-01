@@ -52,6 +52,7 @@ public class MainController {
         services.put(Distro.CACHYOS,    new CachyOSService());
         services.put(Distro.DEBIAN,     new DebianService());
         services.put(Distro.LINUX_MINT, new LinuxMintService());
+        services.put(Distro.UBUNTU,     new UbuntuService());
         services.put(Distro.ZORIN_OS,   new ZorinOSService());
 
         distroListView.setItems(FXCollections.observableArrayList(Distro.values()));

@@ -41,7 +41,7 @@ ui/MainController.java          Single FXML controller for the whole UI
 resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table, bottom = progress + buttons
 
 model/
-  Distro.java                   Enum of 4 supported distros (CACHYOS, DEBIAN, LINUX_MINT, ZORIN_OS)
+  Distro.java                   Enum of 5 supported distros (CACHYOS, DEBIAN, LINUX_MINT, UBUNTU, ZORIN_OS)
                                 Each carries displayName + baseUrl for mirror scraping
   IsoFile.java                  Value object: name, url, sizeBytes, checksum
 
@@ -56,6 +56,14 @@ service/
     CachyOSService.java         Recursive: scans all date-named subdirs (e.g. 260308/, 260426/) under
                                 https://mirror.cachyos.org/ISO/desktop/ — table listing with IEC sizes ("2.8 GiB").
     LinuxMintService.java       Two-level: first finds latest version dir, then lists ISOs
+    UbuntuService.java          Two-level: scans version dirs "YY.04/" (even year >= 24) under
+                                https://releases.ubuntu.com/ — enters each "<ver>" subdir directly;
+                                collects only desktop-amd64 .iso files via selector
+                                "tr a[href*=desktop-amd64][href$=.iso]" (scoped to <tr> to skip
+                                the descriptive link outside the table that lacks a size <td>);
+                                deduplication via LinkedHashSet; size via ApacheDirParser.sizeFromRow().
+                                Only canonical dirs (24.04/, 26.04/) visited, not point-release dirs
+                                (24.04.1/, …) to avoid duplicates.
     ZorinOSService.java         Two-level: scans all version dirs (15/, 16/, …) at mirror.23m.com/zorinos/isos/
     ApacheDirParser.java        Shared utility for parsing file sizes from Apache/nginx directory listings.
                                 Handles: table <td> cells, <pre>/nginx text nodes, &nbsp; (U+00A0), IEC units ("GiB").

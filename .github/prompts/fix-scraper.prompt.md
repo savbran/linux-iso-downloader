@@ -27,6 +27,12 @@ The ISO scraper for a Linux distribution is broken or returning no results.
 - ZorinOS uses `https://mirror.23m.com/zorinos/isos/` — two-level Apache directory
   listing (version dirs like `15/`, `16/`); scan all version subdirs for `.iso` files
 
+- Ubuntu uses `https://releases.ubuntu.com/` — two-level listing;
+  scan only canonical `YY.04/` dirs with even year >= 24 (e.g. `24.04/`, `26.04/`);
+  use selector `tr a[href*=desktop-amd64][href$=.iso]` (scoped to `<tr>` — the page
+  also has a descriptive link outside the table with the same href but no size `<td>`);
+  dedup with `LinkedHashSet`; avoid point-release dirs (`24.04.1/`, `24.04.4/`)
+
 - CachyOS uses `https://mirror.cachyos.org/ISO/desktop/` — recursive scanning of
   **date-named subdirs** (e.g. `260308/`, `260426/`); each subdir is a table-based
   listing with IEC sizes (`"2.8 GiB"`). `ApacheDirParser` handles IEC format automatically.

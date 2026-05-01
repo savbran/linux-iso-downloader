@@ -17,6 +17,10 @@ public enum Distro {
             "Linux Mint",
             "https://mirrors.edge.kernel.org/linuxmint/stable/"
     ),
+    UBUNTU(
+            "Ubuntu Desktop LTS",
+            "https://releases.ubuntu.com/"
+    ),
     ZORIN_OS(
             "ZorinOS Core",
             "https://mirror.23m.com/zorinos/isos/"
