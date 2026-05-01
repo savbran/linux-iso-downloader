@@ -16,6 +16,9 @@
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <javafx.version>21.0.2</javafx.version>
+        <!-- default: overridden by OS profiles below -->
+        <jpackage.icon>${project.basedir}/src/main/packaging/icon.ico</jpackage.icon>
+        <jpackage.dest>${project.build.directory}/installer/windows</jpackage.dest>
     </properties>
 
     <dependencies>
@@ -53,8 +56,28 @@
         </dependency>
     </dependencies>
 
-    <build>
-        <plugins>
+    <profiles>
+        <!-- Windows: use .ico icon, output to installer/windows -->
+        <profile>
+            <id>windows</id>
+            <activation><os><family>windows</family></os></activation>
+            <properties>
+                <jpackage.icon>${project.basedir}/src/main/packaging/icon.ico</jpackage.icon>
+                <jpackage.dest>${project.build.directory}/installer/windows</jpackage.dest>
+            </properties>
+        </profile>
+        <!-- Linux / CachyOS: use .png icon, output to installer/linux -->
+        <profile>
+            <id>linux</id>
+            <activation><os><family>unix</family></os></activation>
+            <properties>
+                <jpackage.icon>${project.basedir}/src/main/packaging/icon.png</jpackage.icon>
+                <jpackage.dest>${project.build.directory}/installer/linux</jpackage.dest>
+            </properties>
+        </profile>
+    </profiles>
+
+    <build>        <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
@@ -90,8 +113,7 @@
                         <fileset>
                             <directory>${project.build.directory}/installer</directory>
                         </fileset>
-                    </filesets>
-                </configuration>
+                    </filesets>                </configuration>
             </plugin>
 
             <!-- Copy runtime deps to target/lib for jpackage -->
@@ -120,7 +142,7 @@
                 <configuration>
                     <name>Linux ISO Downloader</name>
                     <appVersion>1.0</appVersion>
-                    <icon>${project.basedir}/src/main/packaging/icon.ico</icon>
+                    <icon>${jpackage.icon}</icon>
                     <type>APP_IMAGE</type>
                     <module>com.linuxiso/com.linuxiso.App</module>
                     <addModules>
@@ -131,7 +153,7 @@
                         <modulePath>${project.build.directory}/lib</modulePath>
                         <modulePath>${project.build.directory}/${project.artifactId}-${project.version}.jar</modulePath>
                     </modulePaths>
-                    <destination>${project.build.directory}/installer</destination>
+                    <destination>${jpackage.dest}</destination>
                 </configuration>
             </plugin>
         </plugins>

@@ -43,16 +43,79 @@ $env:JAVA_HOME = "C:\Users\hb2savbranca\tools\java\jdk\jdk21.0.11_10"
 | Run a single test        | `mvn -s ".mvn/settings.xml" test -Dtest=MultiThreadedDownloaderTest` |
 | Build JAR                | `mvn -s ".mvn/settings.xml" package`                                 |
 | **Build .exe app-image** | `mvn -s ".mvn/settings.xml" clean package jpackage:jpackage`         |
+| **Build Windows + Linux**| `./build-all.sh`                                                     |
 
 ### Output
 
 After a successful build, the self-contained Windows executable is at:
 
 ```
-target\installer\Linux ISO Downloader\Linux ISO Downloader.exe
+target\installer\windows\Linux ISO Downloader\Linux ISO Downloader.exe
 ```
 
-The app-image bundles its own JRE — no Java installation required on the target machine.
+To build **both Windows and Linux** in one command (requires WSL 2 + Ubuntu):
+
+```bash
+chmod +x build-all.sh
+./build-all.sh
+```
+
+Output:
+```
+target/installer/windows/Linux ISO Downloader/Linux ISO Downloader.exe
+target/installer/linux-iso-downloader-linux-x64.tar.gz
+```
+
+The app-images bundle their own JRE — no Java installation required on the target machine.
+
+---
+
+## Running on Linux (CachyOS / Arch)
+
+### Option A — Portable binary (no Java needed)
+
+A pre-built Linux x64 app-image (bundles its own JRE) is available at:
+
+```
+target/installer/linux-iso-downloader-linux-x64.tar.gz
+```
+
+Copy it to CachyOS and run:
+
+```bash
+tar -xzf linux-iso-downloader-linux-x64.tar.gz
+"Linux ISO Downloader/bin/Linux ISO Downloader"
+```
+
+No Java installation needed — the JRE is bundled inside.
+
+### Option B — Build from source on Linux
+
+#### 1. Install dependencies
+
+```bash
+# CachyOS / Arch
+sudo pacman -S jdk21-openjdk maven
+
+# Debian / Ubuntu
+sudo apt install openjdk-21-jdk maven
+```
+
+#### 2. Run directly
+
+```bash
+chmod +x run.sh
+./run.sh
+```
+
+#### 3. Build a portable tar.gz (on Linux)
+
+```bash
+./run.sh package
+# → target/installer/linux-iso-downloader-linux-x64.tar.gz
+```
+
+> The build auto-detects the OS: `.ico` icon on Windows, `.png` on Linux (via Maven profiles).
 
 ---
 

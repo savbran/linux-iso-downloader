@@ -19,19 +19,42 @@ mvn -s ".mvn\settings.xml" compile                                  # compile on
 mvn -s ".mvn\settings.xml" test                                     # run all tests
 mvn -s ".mvn\settings.xml" test -Dtest=MultiThreadedDownloaderTest  # single test class
 mvn -s ".mvn\settings.xml" package                                  # build a JAR
-mvn -s ".mvn\settings.xml" clean package jpackage:jpackage          # build .exe app-image
+mvn -s ".mvn\settings.xml" clean package jpackage:jpackage          # build Windows .exe only
+./build-all.sh                                                       # build Windows .exe + Linux binary (requires WSL 2 + Ubuntu)
 ```
 
 Set `JAVA_HOME` before running if not already set:
+
 ```bash
 # Bash / Git Bash
 export JAVA_HOME="C:/Users/hb2savbranca/tools/java/jdk/jdk21.0.11_10"
 ```
+
 ```powershell
 # PowerShell
 $env:JAVA_HOME = "C:\Users\hb2savbranca\tools\java\jdk\jdk21.0.11_10"
 ```
+
 > ⚠️ Do NOT mix syntaxes: `$env:...` is PowerShell-only and will fail in Git Bash.
+
+### Build outputs
+
+| Command                                     | Output                                                                          |
+|---------------------------------------------|---------------------------------------------------------------------------------|
+| `clean package jpackage:jpackage` (Windows) | `target/installer/windows/Linux ISO Downloader/Linux ISO Downloader.exe`        |
+| `./build-all.sh`                            | Windows .exe (above) + `target/installer/linux-iso-downloader-linux-x64.tar.gz` |
+
+`build-all.sh` workflow (Git Bash on Windows, requires WSL 2 Ubuntu with `openjdk-21-jdk` + `maven`):
+
+1. `mvn clean package` — compile JAR + deps (Windows Maven)
+2. Windows `jpackage:jpackage` — produces `.exe` in `target/installer/windows/`
+3. WSL `jpackage:jpackage` — produces Linux app-image in `target/installer/linux/`
+4. WSL `tar -czf` — packages Linux app-image as `linux-iso-downloader-linux-x64.tar.gz`
+
+Maven OS profiles auto-select the icon format and output dir:
+
+- Windows profile → `icon.ico`, dest = `target/installer/windows`
+- Linux profile → `icon.png`, dest = `target/installer/linux`
 
 ## Architecture
 
@@ -79,39 +102,40 @@ download/
 ### UI behaviour
 
 - **Status indicator** (`Circle` next to `statusLabel`): colour-coded download/file state:
-  - 🟢 `LIMEGREEN` — download completed successfully, or full file already on disk
-  - 🟡 `GOLD`      — download cancelled by user, or partial file (.ldprogress) found on disk
-  - 🔴 `RED`       — download interrupted by server/network error, or file read error
-  - hidden         — no file on disk; during active download; on distro change
+    - 🟢 `LIMEGREEN` — download completed successfully, or full file already on disk
+    - 🟡 `GOLD`      — download cancelled by user, or partial file (.ldprogress) found on disk
+    - 🔴 `RED`       — download interrupted by server/network error, or file read error
+    - hidden — no file on disk; during active download; on distro change
 - **Double-click** on a table row triggers `onDownloadClicked()` (same as the Download button).
 - **Right-click** on a row whose ISO is on disk shows a context menu with **"🗑 Rimuovi file"**,
   which deletes the ISO and its `.ldprogress`, then resets the status bar.
 - **Download queue**: if a download is already running when the user clicks Download (or
   double-clicks), the new request is appended to an `ArrayDeque<DownloadQueueItem>`.
-  - The queue section (`HBox` + `ListView`) appears automatically in the bottom panel
-    when ≥ 1 item is waiting; hidden when empty.
-  - On **success** or **server/network error**: next item in queue starts automatically.
-  - On **user cancel**: queue is paused (not auto-started); items remain visible.
-  - **"🗑 Svuota coda"** button clears all pending items.
-  - `DownloadQueueItem` is a private `record(IsoFile iso, Path destination, Set<Integer> skipChunks)`
-    inside `MainController`.
+    - The queue section (`HBox` + `ListView`) appears automatically in the bottom panel
+      when ≥ 1 item is waiting; hidden when empty.
+    - On **success** or **server/network error**: next item in queue starts automatically.
+    - On **user cancel**: queue is paused (not auto-started); items remain visible.
+    - **"🗑 Svuota coda"** button clears all pending items.
+    - `DownloadQueueItem` is a private `record(IsoFile iso, Path destination, Set<Integer> skipChunks)`
+      inside `MainController`.
 
 ### Data flow
 
 1. User selects `Distro` → `MainController` calls
-  `DistroService.fetchAvailableIsos()` on a virtual thread (`Thread.ofVirtual()`)
+   `DistroService.fetchAvailableIsos()` on a virtual thread (`Thread.ofVirtual()`)
 
 2. Result populates the `TableView<IsoFile>`
 
 3. User selects an ISO → `MainController` checks `<lastDir>/<isoName>.ldprogress` via
-  `DownloadProgressFile.load()` and updates the progress bar, status label **and status
-  indicator Circle** immediately (🟢 full file, 🟡 partial, hidden if absent).
+   `DownloadProgressFile.load()` and updates the progress bar, status label **and status
+   indicator Circle** immediately (🟢 full file, 🟡 partial, hidden if absent).
 
-4. User clicks Download (or **double-clicks** the row) → `DirectoryChooser` (defaults to last used dir, saved in `java.util.prefs.Preferences`):
-   - If `.ldprogress` found for the URL → dialog: Resume / Restart
-   - If ISO file exists without `.ldprogress` → dialog: Overwrite / Cancel
-   - Otherwise → fresh download
-   - **If another download is already running** → item is queued (see queue behaviour above)
+4. User clicks Download (or **double-clicks** the row) → `DirectoryChooser` (defaults to last used dir, saved in
+   `java.util.prefs.Preferences`):
+    - If `.ldprogress` found for the URL → dialog: Resume / Restart
+    - If ISO file exists without `.ldprogress` → dialog: Overwrite / Cancel
+    - Otherwise → fresh download
+    - **If another download is already running** → item is queued (see queue behaviour above)
 
 5. `MultiThreadedDownloader.download(url, path, BiConsumer<Long,Long>, skipChunks)` runs on a virtual thread.
    After each completed chunk, `onChunkCompleted` callback saves updated `.ldprogress` to disk.
@@ -180,5 +204,8 @@ download/
   Required modules include `java.prefs` and `jdk.crypto.ec` (needed for ECDSA mirrors).
 
 - **jpackage** produces a self-contained `app-image` under `target/installer/`.
+  Windows build → `target/installer/windows/`, Linux build → `target/installer/linux/`.
   `jdk.crypto.ec` and `jdk.crypto.cryptoki` are explicitly added via `<addModules>`
   in `pom.xml` to support HTTPS mirrors using ECDSA certificates (e.g. Let's Encrypt E8).
+  Maven OS profiles (`windows` / `linux`) auto-select the correct icon format (`.ico` / `.png`)
+  and output directory. `build-all.sh` orchestrates both builds via WSL in one command.
