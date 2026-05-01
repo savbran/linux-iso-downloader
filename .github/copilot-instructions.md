@@ -38,7 +38,7 @@ $env:JAVA_HOME = "C:\Users\hb2savbranca\tools\java\jdk\jdk21.0.11_10"
 ```
 App.java                        Entry point; loads main.fxml
 ui/MainController.java          Single FXML controller for the whole UI
-resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table, bottom = progress + buttons
+resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table, bottom = progress + buttons + queue
 
 model/
   Distro.java                   Enum of 5 supported distros (CACHYOS, DEBIAN, LINUX_MINT, UBUNTU, ZORIN_OS)
@@ -86,6 +86,15 @@ download/
 - **Double-click** on a table row triggers `onDownloadClicked()` (same as the Download button).
 - **Right-click** on a row whose ISO is on disk shows a context menu with **"🗑 Rimuovi file"**,
   which deletes the ISO and its `.ldprogress`, then resets the status bar.
+- **Download queue**: if a download is already running when the user clicks Download (or
+  double-clicks), the new request is appended to an `ArrayDeque<DownloadQueueItem>`.
+  - The queue section (`HBox` + `ListView`) appears automatically in the bottom panel
+    when ≥ 1 item is waiting; hidden when empty.
+  - On **success** or **server/network error**: next item in queue starts automatically.
+  - On **user cancel**: queue is paused (not auto-started); items remain visible.
+  - **"🗑 Svuota coda"** button clears all pending items.
+  - `DownloadQueueItem` is a private `record(IsoFile iso, Path destination, Set<Integer> skipChunks)`
+    inside `MainController`.
 
 ### Data flow
 
@@ -102,6 +111,7 @@ download/
    - If `.ldprogress` found for the URL → dialog: Resume / Restart
    - If ISO file exists without `.ldprogress` → dialog: Overwrite / Cancel
    - Otherwise → fresh download
+   - **If another download is already running** → item is queued (see queue behaviour above)
 
 5. `MultiThreadedDownloader.download(url, path, BiConsumer<Long,Long>, skipChunks)` runs on a virtual thread.
    After each completed chunk, `onChunkCompleted` callback saves updated `.ldprogress` to disk.
@@ -140,6 +150,16 @@ download/
 
 - **No DI framework** — services are instantiated directly in `MainController`.
   Keep this simple unless the project grows significantly.
+
+- **Download queue** is managed entirely in `MainController` via `ArrayDeque<DownloadQueueItem>`
+  and an `ObservableList<String>` bound to the queue `ListView`. The `isDownloading` boolean
+  flag (JavaFX thread only) gates whether `startDownload()` is called immediately or the item
+  is offered to the queue. `processNextInQueue()` is called on success and on non-cancelled
+  failure; never on user cancel.
+
+- **`startDownload(IsoFile, Path, Set<Integer>)`** is the extracted core download method —
+  sets `isDownloading = true`, wires up the `Task<Void>`, and resets it to `false` in both
+  `setOnSucceeded` and `setOnFailed`.
 
 - **Status indicator** is a `javafx.scene.shape.Circle` (radius 7) placed left of `statusLabel`
   in an `HBox`. Managed via `setStatusLight(Color)` in `MainController` — always call this

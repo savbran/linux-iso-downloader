@@ -59,6 +59,20 @@
                         style="-fx-font-size: 14px;"
                         minWidth="120" />
             </HBox>
+
+            <!-- Queue section — shown only when ≥1 item is waiting -->
+            <HBox fx:id="queueSection" spacing="8" alignment="CENTER_LEFT"
+                  visible="false" managed="false"
+                  style="-fx-padding: 4 0 0 0;">
+                <Label text="📋  Coda download:" style="-fx-font-weight: bold;" />
+                <Button fx:id="clearQueueButton" text="🗑  Svuota coda"
+                        onAction="#onClearQueueClicked"
+                        style="-fx-font-size: 12px;" />
+            </HBox>
+            <ListView fx:id="queueListView"
+                      prefHeight="90" maxHeight="120"
+                      visible="false" managed="false"
+                      style="-fx-font-size: 12px;" />
         </VBox>
     </bottom>
 

@@ -10,9 +10,11 @@ import com.linuxiso.service.impl.*;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
+import javafx.scene.layout.HBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
 import javafx.stage.DirectoryChooser;
@@ -20,6 +22,7 @@ import javafx.stage.DirectoryChooser;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -30,6 +33,7 @@ import java.util.prefs.Preferences;
 
 public class MainController {
 
+    // ── FXML fields ──────────────────────────────────────────────────────────
     @FXML private ListView<Distro>             distroListView;
     @FXML private TableView<IsoFile>           isoTableView;
     @FXML private TableColumn<IsoFile, String> nameColumn;
@@ -39,13 +43,28 @@ public class MainController {
     @FXML private Label                        statusLabel;
     @FXML private Button                       downloadButton;
     @FXML private Button                       cancelButton;
+    @FXML private HBox                         queueSection;
+    @FXML private ListView<String>             queueListView;
+    @FXML private Button                       clearQueueButton;
 
+    // ── Services & prefs ─────────────────────────────────────────────────────
     private final Map<Distro, DistroService> services = new EnumMap<>(Distro.class);
     private final Preferences prefs = Preferences.userNodeForPackage(MainController.class);
     private static final String PREF_LAST_DIR = "lastDownloadDir";
 
+    // ── Download state ────────────────────────────────────────────────────────
     private MultiThreadedDownloader currentDownloader;
-    private Path currentDownloadPath;
+    private Path                    currentDownloadPath;
+    private boolean                 isDownloading = false;
+
+    // ── Download queue ────────────────────────────────────────────────────────
+    private final ArrayDeque<DownloadQueueItem>  downloadQueue  = new ArrayDeque<>();
+    private final ObservableList<String>          queueDisplay   = FXCollections.observableArrayList();
+
+    /** Queued download entry. */
+    private record DownloadQueueItem(IsoFile iso, Path destination, Set<Integer> skipChunks) {}
+
+    // ─────────────────────────────────────────────────────────────────────────
 
     @FXML
     public void initialize() {
@@ -77,7 +96,7 @@ public class MainController {
             }
         });
 
-        // Right-click context menu: show "Rimuovi" only if the ISO file is on disk
+        // Right-click context menu: "Rimuovi file"
         ContextMenu contextMenu = new ContextMenu();
         MenuItem removeItem = new MenuItem("🗑  Rimuovi file");
         removeItem.setOnAction(e -> onRemoveSelectedIso());
@@ -96,9 +115,13 @@ public class MainController {
             }
             event.consume();
         });
+
+        // Bind queue ListView
+        queueListView.setItems(queueDisplay);
     }
 
-    /** Updates progress bar, status label and status indicator for the selected ISO. */
+    // ── Progress refresh ──────────────────────────────────────────────────────
+
     private void refreshProgressForSelection(IsoFile iso) {
         if (iso == null) {
             downloadProgress.setProgress(0);
@@ -121,7 +144,6 @@ public class MainController {
                 setStatusLight(null);
                 return;
             }
-            // Partial download — yellow indicator
             long already = computeAlreadyDownloaded(state.completedChunks(), state.totalBytes(), state.threadCount());
             double pct   = (double) already / state.totalBytes();
             downloadProgress.setProgress(pct);
@@ -130,7 +152,6 @@ public class MainController {
                     + " / " + formatBytes(state.totalBytes())
                     + " (" + String.format("%.1f", pct * 100) + "%)");
         }, () -> {
-            // No progress file — check if the full file exists on disk
             Path isoPath = Path.of(lastDir).resolve(iso.getName());
             if (Files.exists(isoPath) && !Files.exists(DownloadProgressFile.progressPath(isoPath))) {
                 try {
@@ -152,6 +173,8 @@ public class MainController {
         });
     }
 
+    // ── ISO list loading ──────────────────────────────────────────────────────
+
     private void loadIsos(Distro distro) {
         statusLabel.setText("Fetching ISO list for " + distro.getDisplayName() + "…");
         setStatusLight(null);
@@ -159,21 +182,19 @@ public class MainController {
         downloadButton.setDisable(true);
 
         Task<List<IsoFile>> task = new Task<>() {
-            @Override
-            protected List<IsoFile> call() throws Exception {
+            @Override protected List<IsoFile> call() throws Exception {
                 return services.get(distro).fetchAvailableIsos();
             }
         };
-
         task.setOnSucceeded(e -> {
             isoTableView.setItems(FXCollections.observableArrayList(task.getValue()));
             statusLabel.setText("Found " + task.getValue().size() + " ISO(s) for " + distro.getDisplayName());
         });
-
         task.setOnFailed(e -> statusLabel.setText("Failed to fetch ISOs: " + task.getException().getMessage()));
-
         Thread.ofVirtual().start(task);
     }
+
+    // ── Download entry point ──────────────────────────────────────────────────
 
     @FXML
     private void onDownloadClicked() {
@@ -194,7 +215,7 @@ public class MainController {
         Path destination = dir.toPath().resolve(selected.getName());
         Set<Integer> skipChunks = Set.of();
 
-        // Check disk for a partial download of this exact ISO
+        // Resume / overwrite dialogs
         Optional<DownloadProgressFile.ProgressState> existing = DownloadProgressFile.load(destination);
         if (existing.isPresent() && existing.get().url().equals(selected.getUrl())) {
             DownloadProgressFile.ProgressState state = existing.get();
@@ -206,21 +227,15 @@ public class MainController {
             alert.setContentText("Già scaricati: " + formatBytes(alreadyBytes)
                     + " su " + formatBytes(state.totalBytes())
                     + ".\n\nRiprendere o ricominciare da capo?");
-
             ButtonType resumeBtn = new ButtonType("▶  Riprendi");
             ButtonType freshBtn  = new ButtonType("⬇  Ricomincia");
             alert.getButtonTypes().setAll(resumeBtn, freshBtn, ButtonType.CANCEL);
-
             Optional<ButtonType> choice = alert.showAndWait();
             if (choice.isEmpty() || choice.get() == ButtonType.CANCEL) return;
+            if (choice.get() == resumeBtn) skipChunks = state.completedChunks();
+            else DownloadProgressFile.delete(destination);
 
-            if (choice.get() == resumeBtn) {
-                skipChunks = state.completedChunks();
-            } else {
-                DownloadProgressFile.delete(destination);
-            }
         } else if (Files.exists(destination)) {
-            // Full file already on disk (no .ldprogress) — ask before overwriting
             try {
                 long actualSize = Files.size(destination);
                 Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
@@ -234,12 +249,28 @@ public class MainController {
             } catch (Exception ignored) {}
         }
 
+        // ── Queue or start ────────────────────────────────────────────────────
+        if (isDownloading) {
+            downloadQueue.offer(new DownloadQueueItem(selected, destination, skipChunks));
+            updateQueueUI();
+            statusLabel.setText("⏳  Aggiunto in coda: " + selected.getName()
+                    + "  (" + downloadQueue.size() + " in attesa)");
+            return;
+        }
+
+        startDownload(selected, destination, skipChunks);
+    }
+
+    // ── Core download logic ───────────────────────────────────────────────────
+
+    private void startDownload(IsoFile iso, Path destination, Set<Integer> skipChunks) {
+        isDownloading       = true;
         currentDownloadPath = destination;
         currentDownloader   = new MultiThreadedDownloader();
 
-        // Save progress to disk each time a chunk completes
-        final Path    finalDest      = destination;
-        final String  finalUrl       = selected.getUrl();
+        final String finalUrl  = iso.getUrl();
+        final Path   finalDest = destination;
+
         currentDownloader.setOnChunkCompleted(() -> {
             try {
                 DownloadProgressFile.save(finalDest, finalUrl,
@@ -250,39 +281,39 @@ public class MainController {
         });
 
         downloadButton.setDisable(true);
-        downloadButton.setText("⬇  Download selected ISO");
         downloadProgress.setProgress(0);
-        statusLabel.setText("Starting download…");
+        statusLabel.setText("⬇  Avvio: " + iso.getName() + "…");
         setStatusLight(null);
         cancelButton.setVisible(true);
         cancelButton.setManaged(true);
 
-        final Set<Integer> finalSkipChunks = skipChunks;
+        final Set<Integer> finalSkip = skipChunks;
 
         Task<Void> task = new Task<>() {
-            @Override
-            protected Void call() throws Exception {
+            @Override protected Void call() throws Exception {
                 currentDownloader.download(finalUrl, finalDest,
                         (bytesReceived, totalBytes) -> Platform.runLater(() -> {
-                            statusLabel.setText("Downloaded: " + formatBytes(bytesReceived)
+                            statusLabel.setText("⬇  " + iso.getName() + "  "
+                                    + formatBytes(bytesReceived)
                                     + (totalBytes > 0 ? " / " + formatBytes(totalBytes) : ""));
                             if (totalBytes > 0)
                                 downloadProgress.setProgress((double) bytesReceived / totalBytes);
                         }),
-                        finalSkipChunks);
+                        finalSkip);
                 return null;
             }
         };
 
         task.setOnSucceeded(e -> {
             DownloadProgressFile.delete(finalDest);
-            statusLabel.setText("Download complete: " + finalDest);
+            statusLabel.setText("✅  Completato: " + finalDest.getFileName());
             downloadProgress.setProgress(1.0);
             setStatusLight(Color.LIMEGREEN);
             downloadButton.setDisable(false);
             cancelButton.setVisible(false);
             cancelButton.setManaged(false);
-            refreshProgressForSelection(isoTableView.getSelectionModel().getSelectedItem());
+            isDownloading = false;
+            processNextInQueue();          // auto-start next
         });
 
         task.setOnFailed(e -> {
@@ -294,20 +325,73 @@ public class MainController {
             cancelButton.setVisible(false);
             cancelButton.setManaged(false);
             downloadButton.setDisable(false);
+            isDownloading = false;
 
             if (wasCancelled) {
                 setStatusLight(Color.GOLD);
-                statusLabel.setText("Download annullato. Riseleziona la stessa ISO per riprendere.");
+                int queued = downloadQueue.size();
+                statusLabel.setText("⏸  Download annullato."
+                        + (queued > 0 ? "  " + queued + " elemento/i in coda (non avviati)." : ""));
+                // Do NOT auto-start on manual cancel — user has explicit control
             } else {
                 setStatusLight(Color.RED);
-                statusLabel.setText("Download interrotto: " + ex.getMessage());
+                statusLabel.setText("❌  Download interrotto: " + ex.getMessage());
+                processNextInQueue();      // continue queue on server/network error
             }
         });
 
         Thread.ofVirtual().start(task);
     }
 
-    /** Deletes the selected ISO file (and its .ldprogress if present) from disk, then resets the UI. */
+    // ── Queue management ──────────────────────────────────────────────────────
+
+    private void processNextInQueue() {
+        Platform.runLater(() -> {
+            if (downloadQueue.isEmpty()) {
+                updateQueueUI();
+                return;
+            }
+            DownloadQueueItem next = downloadQueue.poll();
+            updateQueueUI();
+            startDownload(next.iso(), next.destination(), next.skipChunks());
+        });
+    }
+
+    private void updateQueueUI() {
+        queueDisplay.clear();
+        int pos = 1;
+        for (DownloadQueueItem item : downloadQueue) {
+            queueDisplay.add(pos++ + ".  ⏳  " + item.iso().getName());
+        }
+        boolean hasItems = !downloadQueue.isEmpty();
+        queueSection.setVisible(hasItems);
+        queueSection.setManaged(hasItems);
+        queueListView.setVisible(hasItems);
+        queueListView.setManaged(hasItems);
+    }
+
+    @FXML
+    private void onClearQueueClicked() {
+        downloadQueue.clear();
+        updateQueueUI();
+        statusLabel.setText("Coda svuotata.");
+    }
+
+    // ── Cancel ────────────────────────────────────────────────────────────────
+
+    @FXML
+    private void onCancelClicked() {
+        if (currentDownloader != null) {
+            currentDownloader.cancel();
+        }
+        cancelButton.setVisible(false);
+        cancelButton.setManaged(false);
+        downloadButton.setDisable(false);
+        // isDownloading will be set false by task.setOnFailed
+    }
+
+    // ── Remove file ───────────────────────────────────────────────────────────
+
     private void onRemoveSelectedIso() {
         IsoFile sel = isoTableView.getSelectionModel().getSelectedItem();
         if (sel == null) return;
@@ -328,19 +412,8 @@ public class MainController {
         setStatusLight(null);
     }
 
-    @FXML
-    private void onCancelClicked() {
-        if (currentDownloader != null) {
-            currentDownloader.cancel();
-        }
-        cancelButton.setVisible(false);
-        cancelButton.setManaged(false);
-        downloadButton.setDisable(false);
-        setStatusLight(Color.GOLD);
-        statusLabel.setText("Download annullato. Riseleziona la stessa ISO per riprendere.");
-    }
+    // ── Helpers ───────────────────────────────────────────────────────────────
 
-    /** Computes already-downloaded bytes from completed chunk indices. */
     private static long computeAlreadyDownloaded(Set<Integer> completed, long totalBytes, int threadCount) {
         return MultiThreadedDownloader.splitIntoChunks(totalBytes).stream()
                 .filter(c -> completed.contains(c.getIndex()))
@@ -348,7 +421,6 @@ public class MainController {
                 .sum();
     }
 
-    /** Shows a green (success), red (error) or hides the status indicator light. */
     private void setStatusLight(Color color) {
         if (color == null) {
             statusIndicator.setVisible(false);

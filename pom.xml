@@ -120,6 +120,7 @@
                 <configuration>
                     <name>Linux ISO Downloader</name>
                     <appVersion>1.0</appVersion>
+                    <icon>${project.basedir}/src/main/packaging/icon.ico</icon>
                     <type>APP_IMAGE</type>
                     <module>com.linuxiso/com.linuxiso.App</module>
                     <addModules>
