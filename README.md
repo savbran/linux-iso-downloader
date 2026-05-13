@@ -121,6 +121,6 @@ chmod +x run.sh
 
 ## Architecture
 
-See [`docs/agents/copilot-instructions.md`](docs/agents/copilot-instructions.md) for the full
+See [`docs/copilot-instructions.md`](docs/copilot-instructions.md) for the full
 architecture, data flow, and coding conventions.
 

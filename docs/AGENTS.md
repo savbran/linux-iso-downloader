@@ -10,7 +10,7 @@ download using HTTP Range requests to fetch the file in parallel chunks.
 The app supports canceling and resuming downloads, and it persists download
 progress to disk so that users can resume after closing the app.
 
-See `docs/agents/copilot-instructions.md` for full architecture, build commands,
+See `docs/copilot-instructions.md` for full architecture, build commands,
 and coding conventions.
 
 ## Available prompt skills
@@ -26,11 +26,11 @@ Use these in Copilot Chat by typing `#` and selecting the prompt:
 
 ## How to evolve this project with agents
 
-1. Pick the relevant prompt from `docs/agents/prompts/` in Copilot Chat
+1. Pick the relevant prompt from `docs/prompts/` in Copilot Chat
 
 2. Fill in the `<!-- Replace -->` placeholders at the bottom of the prompt
 
 3. Let the agent implement; review the diff before committing
 
 4. After significant changes, ask Copilot to update
-   `docs/agents/copilot-instructions.md` to reflect the new architecture
+   `docs/copilot-instructions.md` to reflect the new architecture
