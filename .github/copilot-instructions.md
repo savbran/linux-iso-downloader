@@ -201,6 +201,9 @@ download/
 
 ### Data flow
 
+The diagram in `readme-assets/data-flow.svg` (shown in `README.md`) mirrors these steps —
+update it whenever this flow changes.
+
 1. User selects `Distro` → `MainController` calls
    `DistroService.fetchAvailableIsos()` on a virtual thread (`Thread.ofVirtual()`)
 
