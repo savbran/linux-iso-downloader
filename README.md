@@ -23,35 +23,39 @@ authenticated, and files are kept if verification fails.
 
 ## Table of contents
 
-1. [Requirements](#1-requirements)
-
 2. [Build & run — `build.py`](#2-build--run--buildpy)
+
+   - [2.1. Tools](#21-tools)
+
+   - [2.2. Commands](#22-commands)
 
 3. [Creating the Linux executable](#3-creating-the-linux-executable)
 
-   - [3.1 Install the toolchain](#31-install-the-toolchain)
+   - [3.1. Install the toolchain](#31-install-the-toolchain)
 
-   - [3.2 Build](#32-build)
+   - [3.2. Build](#32-build)
 
-   - [3.3 Output](#33-output)
+   - [3.3. Output](#33-output)
 
 4. [Creating the Windows executable](#4-creating-the-windows-executable)
 
-   - [4.1 Install the toolchain](#41-install-the-toolchain)
+   - [4.1. Install the toolchain](#41-install-the-toolchain)
 
-   - [4.2 Build](#42-build)
+   - [4.2. Build](#42-build)
 
-   - [4.3 Output](#43-output)
+   - [4.3. Output](#43-output)
 
 5. [Troubleshooting](#5-troubleshooting)
 
 6. [Architecture & conventions](#6-architecture--conventions)
 
-   - [6.1 Data flow](#61-data-flow)
+   - [6.1. Data flow](#61-data-flow)
 
 ---
 
-## 1. Requirements
+## 2. Build & run — `build.py`
+
+### 2.1. Tools
 
 - Java JDK 25+ · Maven 3.x (JavaFX 25 is pulled by Maven) · Python 3.8+
   (build script)
@@ -60,7 +64,7 @@ authenticated, and files are kept if verification fails.
   bypasses your usual Maven repo and uses Maven Central for JavaFX and jpackage
   dependencies.
 
-## 2. Build & run — `build.py`
+### 2.2. Commands
 
 One cross-platform script (Python stdlib only). It detects the OS, finds a
 JDK >= 25 (or uses `JAVA_HOME`) and Maven.
@@ -85,7 +89,7 @@ python build.py --help
 
 ## 3. Creating the Linux executable
 
-### 3.1 Install the toolchain
+### 3.1. Install the toolchain
 
 ```bash
 sudo pacman -S --needed jdk-openjdk maven python   # Arch / CachyOS
@@ -95,7 +99,7 @@ java -version && mvn -v                            # verify: JDK >= 25
 
 To force a specific JDK: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk`.
 
-### 3.2 Build
+### 3.2. Build
 
 ```bash
 python build.py build       # executable only
@@ -104,7 +108,7 @@ python build.py package     # executable + portable .tar.gz
 
 (`python3 build.py …` or `./build.py …` work too.)
 
-### 3.3 Output
+### 3.3. Output
 
 | File | Description |
 |---|---|
@@ -125,7 +129,7 @@ tar -xzf linux-iso-downloader-linux-x64.tar.gz
 
 ## 4. Creating the Windows executable
 
-### 4.1 Install the toolchain
+### 4.1. Install the toolchain
 
 - JDK 25 (e.g. [Temurin](https://adoptium.net)), Maven 3.x and Python 3
   (`py` launcher), all on `PATH`.
@@ -142,7 +146,7 @@ $env:JAVA_HOME = "C:\path\to\jdk-25"        # PowerShell
 export JAVA_HOME="C:/path/to/jdk-25"         # Git Bash
 ```
 
-### 4.2 Build
+### 4.2. Build
 
 Same commands in PowerShell, cmd or Git Bash:
 
@@ -156,7 +160,7 @@ py build.py all         # Windows + Linux executable and archives via WSL 2
 installed inside it. Override the distro or JDK with `WSL_DISTRO` /
 `JAVA_HOME_WSL`.
 
-### 4.3 Output
+### 4.3. Output
 
 | File | Description |
 |---|---|
@@ -181,6 +185,6 @@ To distribute, copy the whole `Linux ISO Downloader` folder or the `.zip`
 See [`.github/copilot-instructions.md`](.github/copilot-instructions.md)
 (AI/agent context) and the skills in [`.github/skills/`](.github/skills/).
 
-### 6.1 Data flow
+### 6.1. Data flow
 
 ![Data flow](readme-assets/data-flow.svg)
