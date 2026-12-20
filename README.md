@@ -1,5 +1,7 @@
 # Linux ISO Downloader
 
+![Linux ISO Downloader icon](readme-assets/icon.png)
+
 Java GUI stand-alone desktop app (JavaFX) for browsing and downloading Linux
 ISOs, with parallel downloads, cancel/resume and checksum verification when
 available. Results are shown in the download list; checksums are not
@@ -18,8 +20,6 @@ authenticated, and files are kept if verification fails.
 5. Ubuntu Desktop LTS
 
 6. ZorinOS
-
----
 
 ## Table of contents
 
@@ -50,8 +50,6 @@ authenticated, and files are kept if verification fails.
 6. [Architecture & conventions](#6-architecture--conventions)
 
    - [6.1. Data flow](#61-data-flow)
-
----
 
 ## 2. Build & run — `build.py`
 
