@@ -62,8 +62,8 @@ sudo archlinux-java set java-25-openjdk      # switch default JDK if several are
 
 **Windows (work machine)** — needs **JDK 25** (the old `jdk21.0.11_10` no longer compiles).
 `build.py` also searches `%USERPROFILE%\tools\java\jdk\*` and `%ProgramFiles%\{Java,Eclipse Adoptium,Microsoft,Zulu,…}\*`.
-To force one: `$env:JAVA_HOME = "C:\Users\hb2savbranca\tools\java\jdk\jdk-25"` (PowerShell) or
-`export JAVA_HOME="C:/Users/hb2savbranca/tools/java/jdk/jdk-25"` (Git Bash) — don't mix syntaxes.
+To force one: `$env:JAVA_HOME = "$env:USERPROFILE\tools\java\jdk\jdk-25"` (PowerShell) or
+`export JAVA_HOME="$USERPROFILE/tools/java/jdk/jdk-25"` (Git Bash) — don't mix syntaxes.
 `python build.py all` additionally requires WSL 2 + Ubuntu with `openjdk-25-jdk`, `maven`, `python3`.
 
 Raw Maven equivalents (only the settings path separator changes on Windows: `".mvn\settings.xml"`):
