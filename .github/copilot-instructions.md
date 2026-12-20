@@ -116,8 +116,9 @@ App.java                        Entry point; loads main.fxml, sets the window/ta
                                 (resources/com/linuxiso/icon.png = copy of src/main/packaging/icon.png;
                                 jpackage --icon only applies to the launcher file)
 ui/MainController.java          Single FXML controller for the whole UI (incl. parallel download scheduling)
-ui/DownloadJob.java             One downloads-list entry: IsoFile, destination, resume flag, JavaFX
-                                properties (state QUEUED/RUNNING/COMPLETED/FAILED/CANCELLED, progress, message)
+ui/DownloadJob.java             One downloads-list entry: Distro, IsoFile, destination, resume flag, JavaFX
+                                properties (state QUEUED/RUNNING/VERIFYING/COMPLETED/FAILED/CANCELLED,
+                                progress, message)
 resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table,
                                 bottom = selected-ISO status + Download button + downloads list
 
@@ -126,11 +127,12 @@ model/
                                 Each carries displayName (shown in the UI list, enum order) + baseUrl;
                                 services read it as BASE_URL = Distro.X.getBaseUrl()
   IsoFile.java                  Value object: name, url, sizeBytes (-1 = unknown; may be rounded, e.g. Mint "3G"),
-                                checksum + checksumAlgorithm (currently always null: reserved for
-                                the add-checksum-verification skill)
+                                checksum + checksumAlgorithm (optional pre-fetched checksum)
+  Checksum.java                 Expected digest algorithm and value
 
 service/
-  DistroService.java            Interface: List<IsoFile> fetchAvailableIsos()
+  DistroService.java            Interface: List<IsoFile> fetchAvailableIsos(), lazy
+                                Optional<Checksum> fetchChecksum(IsoFile)
   impl/
     DebianService.java          Apache auto-index at https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/
                                 Tries ApacheDirParser.sizeFromRow() first (zero extra requests if sizes are in HTML).
@@ -161,6 +163,7 @@ service/
                                 (display name "ZorinOS Core")
     ApacheDirParser.java        Shared utility for parsing file sizes from Apache/nginx directory listings.
                                 Handles: table <td> cells, <pre>/nginx text nodes, &nbsp; (U+00A0), IEC units ("GiB").
+    ChecksumLookup.java         Lazy checksum manifest/sidecar retrieval and GNU/BSD filename matching.
 
 download/
   DownloadChunk.java            Byte-range value object (index, startByte, endByte)
@@ -170,6 +173,7 @@ download/
                                 isCancelled() tells cancel apart from network errors.
   DownloadProgressFile.java     Reads/writes <file>.ldprogress alongside partial ISOs for persistent resume.
                                 Format: Java .properties (url, totalBytes, threadCount, completedChunks).
+  ChecksumVerifier.java         Streams a downloaded ISO through MessageDigest and compares the expected digest.
 ```
 
 ### UI behaviour
@@ -191,8 +195,12 @@ download/
     - The downloads section (summary label + `ListView<DownloadJob>`) appears when the list is
       not empty. Each row: name, progress bar, status text, buttons ⏹ Annulla (queued/running),
       ↻ Riprendi (cancelled/failed → re-queued with resume), ✖ Rimuovi dall'elenco (finished).
+    - After transfer, the job enters `VERIFYING`; its row shows verification status and result.
+      Verification runs on a virtual thread and releases the download slot immediately. A missing
+      checksum is reported as "Checksum non disponibile"; a mismatch or verification error marks
+      the job FAILED and leaves the ISO on disk. The destination remains active during verification.
     - Row progress bar colour (`-fx-accent`, set in `DownloadJobCell.updateButtons`): purple-red
-      `#b0306a` while RUNNING, green `#2e9e44` when COMPLETED, default blue otherwise
+      `#b0306a` while RUNNING or VERIFYING, green `#2e9e44` when COMPLETED, default blue otherwise
       (queued, cancelled, failed). Indeterminate (-1) while the job connects.
     - **"🗑 Svuota coda"** removes queued jobs; **"🧹 Rimuovi terminati"** removes finished ones.
     - The same destination file can't be queued/downloaded twice (`findActiveJob`).
@@ -229,7 +237,9 @@ update it whenever this flow changes.
    `Platform.runLater()` at a time) so parallel downloads don't flood the JavaFX thread.
    Format: `< 1 MB → "X KB"`, `< 1 GB → "X.XXX MB"`, `≥ 1 GB → "X.XXX GB"`.
 
-7. On success: `.ldprogress` deleted. On cancel/error: `.ldprogress` kept for future resume.
+7. On download success: `.ldprogress` deleted and the download slot released. Checksum retrieval
+   and streaming verification then run on a virtual thread; the row reports pass, mismatch, or
+   unavailable. On cancel/download error: `.ldprogress` kept for future resume.
 
 ## Key conventions
 
@@ -264,10 +274,18 @@ update it whenever this flow changes.
 
 - **Download scheduling** lives in `MainController`: `ObservableList<DownloadJob> jobs`
   (JavaFX thread only) bound to the downloads `ListView`. `enqueue()` → `startQueuedJobs()` starts
-  QUEUED jobs until `MAX_PARALLEL_DOWNLOADS` are RUNNING; `onJobFinished()` calls it again.
+  QUEUED jobs until `MAX_PARALLEL_DOWNLOADS` are RUNNING; a VERIFYING job does not occupy a slot.
+  `onJobFinished()` calls it when transfer ends.
   `startDownload(DownloadJob)` creates a new `MultiThreadedDownloader` per job (never reuse one),
   saves `.ldprogress` under `synchronized (job)` and detects cancel via `isCancelled()`,
   not via the exception message.
+
+- **Checksum verification**: after download success, use an `IsoFile` checksum if supplied; otherwise
+  call `DistroService.fetchChecksum()` lazily. `ChecksumLookup` retrieves manifests/sidecars and matches
+  GNU/BSD entries by filename. `ChecksumVerifier` uses a stateless streaming `MessageDigest` (SHA256,
+  SHA512, or MD5). Verification status is shown in the job row; a missing checksum is not an error,
+  while a mismatch or retrieval/verification error marks the job failed. The app does not authenticate
+  checksum manifests or verify their PGP signatures.
 
 - **Status indicator** is a `javafx.scene.shape.Circle` (radius 7) placed left of `statusLabel`
   in an `HBox`. Managed via `setStatusLight(Color)` in `MainController` — always call this
@@ -300,7 +318,8 @@ update it whenever this flow changes.
 ## Tests & verification
 
 - Unit tests (`src/test/java`): `MultiThreadedDownloaderTest` (chunk split, cancel before start),
-  `LinuxMintServiceTest` and `FedoraServiceTest` (numeric version sorting via `latestFirst`).
+  `LinuxMintServiceTest` and `FedoraServiceTest` (numeric version sorting via `latestFirst`),
+  `ChecksumLookupTest` (manifest parsing) and `ChecksumVerifierTest` (digest comparison).
   Run with `python build.py test`. Keep tests offline: no real mirror access in committed tests.
 - To check a scraper against the live mirror, write a temporary JUnit test that calls
   `fetchAvailableIsos()` and prints the result, run it, then **delete it**.
@@ -309,7 +328,12 @@ update it whenever this flow changes.
 
 ## Editing notes for agents
 
+- In Markdown, keep text lines to at most 80 columns where practical, and
+  separate list items with a blank line (including nested lists).
 - Many files use **CRLF** line endings: preserve them (normalise to `\n`, edit, restore `\r\n`).
+- For SonarQube findings, keep methods understandable and within the configured cognitive-complexity
+  and loop-exit limits; extract cohesive helpers without changing behavior. Java 25 supports `_`
+  for intentionally unused catch parameters.
 - Keep `README.md`, this file and `.github/skills/*/SKILL.md` in sync with code changes.
   Put new AI context **here**, not in `AGENTS.md` (keep that one a short pointer).
 - `.github/java-upgrade/` is generated by an IDE extension and git-ignored: don't edit it.

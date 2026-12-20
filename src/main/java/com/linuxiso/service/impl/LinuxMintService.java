@@ -1,6 +1,7 @@
 package com.linuxiso.service.impl;
 
 import com.linuxiso.model.Distro;
+import com.linuxiso.model.Checksum;
 import com.linuxiso.model.IsoFile;
 import com.linuxiso.service.DistroService;
 import org.jsoup.Jsoup;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -28,6 +30,11 @@ public class LinuxMintService implements DistroService {
             "https://mirrors.kernel.org/linuxmint/stable/");
 
     private static final int TIMEOUT_MS = 10_000;
+
+    @Override
+    public Optional<Checksum> fetchChecksum(IsoFile iso) throws IOException {
+        return ChecksumLookup.fetch(iso.getUrl(), "sha256sum.txt", iso.getName());
+    }
 
     /** Compares "22.3/" style version dirs numerically: 22 < 22.1 < 22.3 < 27. */
     static final Comparator<String> VERSION_ORDER = (a, b) -> {

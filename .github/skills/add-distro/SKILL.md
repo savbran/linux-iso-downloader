@@ -45,6 +45,9 @@ to list, ask before implementing; find the official mirror on the distro's websi
      ```
      See `DebianService` as reference implementation.
    - Return `List<IsoFile>` with name, url, and size
+   - If the distro publishes checksums, implement `fetchChecksum(IsoFile)` using
+     `ChecksumLookup` where possible. Fetch manifests/sidecars only after download, never
+     while listing ISOs; an unavailable checksum should return `Optional.empty()`.
 
 3. Register the new service in `MainController.initialize()`:
    ```java

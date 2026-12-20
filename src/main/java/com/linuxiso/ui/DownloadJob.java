@@ -1,6 +1,7 @@
 package com.linuxiso.ui;
 
 import com.linuxiso.download.MultiThreadedDownloader;
+import com.linuxiso.model.Distro;
 import com.linuxiso.model.IsoFile;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.ObjectProperty;
@@ -19,8 +20,9 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class DownloadJob {
 
-    enum State { QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED }
+    enum State { QUEUED, RUNNING, VERIFYING, COMPLETED, FAILED, CANCELLED }
 
+    private final Distro distro;
     private final IsoFile iso;
     private final Path    destination;
     private final boolean resume;
@@ -39,12 +41,14 @@ final class DownloadJob {
     final AtomicLong    latestTotal   = new AtomicLong(-1);
     final AtomicBoolean uiUpdatePending = new AtomicBoolean();
 
-    DownloadJob(IsoFile iso, Path destination, boolean resume) {
+    DownloadJob(Distro distro, IsoFile iso, Path destination, boolean resume) {
+        this.distro      = distro;
         this.iso         = iso;
         this.destination = destination;
         this.resume      = resume;
     }
 
+    Distro  distro()      { return distro; }
     IsoFile iso()         { return iso; }
     Path    destination() { return destination; }
     boolean resume()      { return resume; }
@@ -58,6 +62,6 @@ final class DownloadJob {
 
     boolean isActive() {
         State s = state.get();
-        return s == State.QUEUED || s == State.RUNNING;
+        return s == State.QUEUED || s == State.RUNNING || s == State.VERIFYING;
     }
 }

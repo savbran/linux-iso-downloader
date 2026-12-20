@@ -3,6 +3,8 @@ package com.linuxiso.ui;
 import com.linuxiso.download.DownloadChunk;
 import com.linuxiso.download.DownloadProgressFile;
 import com.linuxiso.download.MultiThreadedDownloader;
+import com.linuxiso.download.ChecksumVerifier;
+import com.linuxiso.model.Checksum;
 import com.linuxiso.model.Distro;
 import com.linuxiso.model.IsoFile;
 import com.linuxiso.service.DistroService;
@@ -143,6 +145,7 @@ public class MainController {
             downloadProgress.setProgress(Math.max(0, job.progressProperty().get()));
             setStatusLight(null);
             statusLabel.setText(job.getState() == DownloadJob.State.RUNNING
+                    || job.getState() == DownloadJob.State.VERIFYING
                     ? "⬇  Download in corso — vedi l'elenco Download."
                     : "⏳  In coda — vedi l'elenco Download.");
             return;
@@ -275,7 +278,8 @@ public class MainController {
         // The dialogs may have taken a while: re-check in case of a concurrent request.
         if (findActiveJob(destination).isPresent()) return;
 
-        enqueue(new DownloadJob(selected, destination, resume));
+        Distro selectedDistro = distroListView.getSelectionModel().getSelectedItem();
+        enqueue(new DownloadJob(selectedDistro, selected, destination, resume));
     }
 
     // ── Job scheduling ────────────────────────────────────────────────────────
@@ -344,10 +348,11 @@ public class MainController {
 
         task.setOnSucceeded(e -> {
             DownloadProgressFile.delete(dest);
-            job.setState(DownloadJob.State.COMPLETED);
+            job.setState(DownloadJob.State.VERIFYING);
             job.progressProperty().set(1.0);
-            job.messageProperty().set("✅  Completato");
+            job.messageProperty().set("🔍  Verifica checksum…");
             onJobFinished(job);
+            verifyDownload(job, services.get(job.distro()));
         });
 
         task.setOnFailed(e -> {
@@ -366,6 +371,41 @@ public class MainController {
         // A cancel may have arrived between scheduling and now.
         if (job.cancelRequested) downloader.cancel();
         Thread.ofVirtual().start(task);
+    }
+
+    private void verifyDownload(DownloadJob job, DistroService service) {
+        Thread.ofVirtual().start(() -> {
+            try {
+                Optional<Checksum> checksum = Optional.ofNullable(job.iso().getChecksum())
+                        .map(value -> new Checksum(job.iso().getChecksumAlgorithm(), value));
+                if (checksum.isEmpty()) checksum = service.fetchChecksum(job.iso());
+                if (checksum.isEmpty()) {
+                    finishVerification(job, DownloadJob.State.COMPLETED, "⚠  Checksum non disponibile");
+                    return;
+                }
+
+                Checksum expected = checksum.get();
+                if (ChecksumVerifier.verify(job.destination(), expected.value(), expected.algorithm())) {
+                    finishVerification(job, DownloadJob.State.COMPLETED,
+                            "✅  Completato · " + expected.algorithm() + " OK");
+                } else {
+                    finishVerification(job, DownloadJob.State.FAILED,
+                            "❌  Checksum errato · " + expected.algorithm());
+                }
+            } catch (Exception e) {
+                String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                finishVerification(job, DownloadJob.State.FAILED, "❌  Errore verifica checksum: " + detail);
+            }
+        });
+    }
+
+    private void finishVerification(DownloadJob job, DownloadJob.State state, String message) {
+        Platform.runLater(() -> {
+            job.setState(state);
+            job.messageProperty().set(message);
+            updateDownloadsUI();
+            refreshSelectionIfShowing(job.destination());
+        });
     }
 
     /**
@@ -409,7 +449,7 @@ public class MainController {
     private void retryJob(DownloadJob job) {
         if (findActiveJob(job.destination()).isPresent()) return;
         jobs.remove(job);
-        enqueue(new DownloadJob(job.iso(), job.destination(), true));
+        enqueue(new DownloadJob(job.distro(), job.iso(), job.destination(), true));
     }
 
     private void removeJob(DownloadJob job) {
@@ -450,7 +490,9 @@ public class MainController {
     private void updateDownloadsUI() {
         long running = jobs.stream().filter(j -> j.getState() == DownloadJob.State.RUNNING).count();
         long queued  = jobs.stream().filter(j -> j.getState() == DownloadJob.State.QUEUED).count();
-        downloadsSummaryLabel.setText("📥  Download: " + running + " in corso, " + queued + " in coda"
+        long verifying = jobs.stream().filter(j -> j.getState() == DownloadJob.State.VERIFYING).count();
+        downloadsSummaryLabel.setText("📥  Download: " + running + " in corso, " + verifying
+                + " in verifica, " + queued + " in coda"
                 + "  (max " + MAX_PARALLEL_DOWNLOADS + " contemporanei)");
         boolean visible = !jobs.isEmpty();
         downloadsSection.setVisible(visible);
@@ -513,11 +555,12 @@ public class MainController {
             boolean active   = job.isActive();
             boolean canRetry = job.getState() == DownloadJob.State.CANCELLED
                     || job.getState() == DownloadJob.State.FAILED;
-            show(cancel, active);
+            show(cancel, job.getState() == DownloadJob.State.QUEUED
+                    || job.getState() == DownloadJob.State.RUNNING);
             show(retry, canRetry);
             show(remove, !active);
             bar.setStyle(switch (job.getState()) {
-                case RUNNING   -> "-fx-accent: " + BAR_RUNNING_COLOR + ";";
+                case RUNNING, VERIFYING -> "-fx-accent: " + BAR_RUNNING_COLOR + ";";
                 case COMPLETED -> "-fx-accent: " + BAR_COMPLETED_COLOR + ";";
                 default        -> "";
             });

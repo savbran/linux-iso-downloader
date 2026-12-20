@@ -2,6 +2,7 @@ package com.linuxiso.service.impl;
 
 import com.linuxiso.model.IsoFile;
 import com.linuxiso.model.Distro;
+import com.linuxiso.model.Checksum;
 import com.linuxiso.service.DistroService;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -10,6 +11,7 @@ import org.jsoup.nodes.Element;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Fetches ZorinOS ISOs from the Apache directory listing at mirror.23m.com.
@@ -19,6 +21,11 @@ import java.util.List;
 public class ZorinOSService implements DistroService {
 
     private static final String BASE_URL = Distro.ZORIN_OS.getBaseUrl();
+
+    @Override
+    public Optional<Checksum> fetchChecksum(IsoFile iso) throws IOException {
+        return ChecksumLookup.fetch(iso.getUrl(), "SHA256SUMS.txt", iso.getName());
+    }
 
     @Override
     public List<IsoFile> fetchAvailableIsos() throws IOException {

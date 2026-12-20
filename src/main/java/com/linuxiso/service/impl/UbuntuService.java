@@ -1,5 +1,6 @@
 package com.linuxiso.service.impl;
 
+import com.linuxiso.model.Checksum;
 import com.linuxiso.model.Distro;
 import com.linuxiso.model.IsoFile;
 import com.linuxiso.service.DistroService;
@@ -8,10 +9,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,44 +36,61 @@ public class UbuntuService implements DistroService {
     private static final int MIN_YEAR = 24;
 
     @Override
+    public Optional<Checksum> fetchChecksum(IsoFile iso) throws IOException {
+        return ChecksumLookup.fetch(iso.getUrl(), "SHA256SUMS", iso.getName());
+    }
+
+    @Override
     public List<IsoFile> fetchAvailableIsos() throws IOException {
         Document index = Jsoup.connect(BASE_URL).timeout(10_000).get();
         List<IsoFile> isos = new ArrayList<>();
+        for (String ltsDir : ltsDirectories(index)) {
+            isos.addAll(fetchDirectoryIsos(ltsDir));
+        }
+        return isos;
+    }
 
-        // Collect qualifying LTS canonical version dirs (e.g. "24.04/", "26.04/")
+    private static List<String> ltsDirectories(Document index) {
         List<String> ltsDirs = new ArrayList<>();
         for (Element link : index.select("a[href$=/]")) {
             String href = link.attr("href");
-            Matcher m = LTS_DIR_RE.matcher(href);
-            if (!m.matches()) continue;
-            int year = Integer.parseInt(m.group(1));
-            if (year >= MIN_YEAR && year % 2 == 0) {
-                ltsDirs.add(href);
-            }
+            if (isSupportedLtsDirectory(href)) ltsDirs.add(href);
         }
+        return ltsDirs;
+    }
 
-        // For each LTS dir collect desktop-amd64 ISOs (ISO files are directly in the subdir)
-        for (String ltsDir : ltsDirs) {
-            String dirUrl = BASE_URL + ltsDir;
-            try {
-                Document dirDoc = Jsoup.connect(dirUrl).timeout(10_000).get();
-                Set<String> seen = new LinkedHashSet<>();
+    private static boolean isSupportedLtsDirectory(String href) {
+        Matcher matcher = LTS_DIR_RE.matcher(href);
+        if (!matcher.matches()) return false;
+        int year = Integer.parseInt(matcher.group(1));
+        return year >= MIN_YEAR && year % 2 == 0;
+    }
 
-                for (Element link : dirDoc.select("tr a[href*=desktop-amd64][href$=.iso]")) {
-                    String href = link.attr("href");
-                    if (!seen.add(href)) continue; // deduplicate icon+text anchor
+    private static List<IsoFile> fetchDirectoryIsos(String ltsDir) {
+        String dirUrl = BASE_URL + ltsDir;
+        try {
+            Document directory = Jsoup.connect(dirUrl).timeout(10_000).get();
+            return parseIsos(directory, dirUrl);
+        } catch (IOException _) {
+            // Skip unreachable subdirs
+            return List.of();
+        }
+    }
 
-                    String name = href.contains("/")
-                            ? href.substring(href.lastIndexOf('/') + 1)
-                            : href;
-                    if (name.isBlank()) continue;
-
-                    String url  = href.startsWith("http") ? href : dirUrl + href;
-                    long   size = ApacheDirParser.sizeFromRow(link);
+    private static List<IsoFile> parseIsos(Document directory, String dirUrl) {
+        List<IsoFile> isos = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (Element link : directory.select("tr a[href*=desktop-amd64][href$=.iso]")) {
+            String href = link.attr("href");
+            if (seen.add(href)) {
+                String name = href.contains("/")
+                        ? href.substring(href.lastIndexOf('/') + 1)
+                        : href;
+                if (!name.isBlank()) {
+                    String url = href.startsWith("http") ? href : dirUrl + href;
+                    long size = ApacheDirParser.sizeFromRow(link);
                     isos.add(new IsoFile(name, url, size, null, null));
                 }
-            } catch (IOException ignored) {
-                // Skip unreachable subdirs silently
             }
         }
         return isos;

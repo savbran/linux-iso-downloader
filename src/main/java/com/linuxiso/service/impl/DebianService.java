@@ -2,6 +2,7 @@ package com.linuxiso.service.impl;
 
 import com.linuxiso.model.IsoFile;
 import com.linuxiso.model.Distro;
+import com.linuxiso.model.Checksum;
 import com.linuxiso.service.DistroService;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -13,6 +14,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,6 +31,11 @@ public class DebianService implements DistroService {
 
     private static final String BASE_URL    = Distro.DEBIAN.getBaseUrl();
     private static final int    HEAD_TIMEOUT_SEC = 10;
+
+    @Override
+    public Optional<Checksum> fetchChecksum(IsoFile iso) throws IOException {
+        return ChecksumLookup.fetch(iso.getUrl(), "SHA256SUMS", iso.getName());
+    }
 
     @Override
     public List<IsoFile> fetchAvailableIsos() throws IOException {

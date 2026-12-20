@@ -1,6 +1,7 @@
 package com.linuxiso.service.impl;
 
 import com.linuxiso.model.Distro;
+import com.linuxiso.model.Checksum;
 import com.linuxiso.model.IsoFile;
 import com.linuxiso.service.DistroService;
 import org.jsoup.HttpStatusException;
@@ -9,10 +10,12 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -32,6 +35,15 @@ public class FedoraService implements DistroService {
 
     /** Edition directories to list, in display order. */
     static final List<String> EDITIONS = List.of("Workstation", "KDE");
+
+    @Override
+    public Optional<Checksum> fetchChecksum(IsoFile iso) throws IOException {
+        String isoName = URI.create(iso.getUrl()).getPath();
+        isoName = isoName.substring(isoName.lastIndexOf('/') + 1);
+        if (!isoName.endsWith(".iso")) return Optional.empty();
+        String checksumFile = isoName.substring(0, isoName.length() - ".iso".length()) + "-CHECKSUM";
+        return ChecksumLookup.fetch(iso.getUrl(), checksumFile, isoName);
+    }
 
     @Override
     public List<IsoFile> fetchAvailableIsos() throws IOException {
