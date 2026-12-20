@@ -2,59 +2,99 @@
 
 ## Project overview
 
-**Linux ISO Downloader** — a JavaFX 21 desktop application.
+**Linux ISO Downloader** — a JavaFX 25 desktop application.
 The user picks a Linux distro → sees available ISOs fetched live from
 the distro's mirror → selects one → downloads it using multithreaded
 HTTP Range requests with cancel/resume support.
 
-**Stack:** Java 21 · JavaFX 21 · Maven · Jsoup (mirror scraping) · JUnit 5
+**Stack:** Java 25 · JavaFX 25.0.5.1 · Maven · Jsoup 1.24 (mirror scraping) · JUnit 6 · Mockito 5
 
 ## Build & run
 
-> Uses a local `settings.xml` to bypass the corporate Nexus — always pass `-s ".mvn\settings.xml"`.
+> Uses a local `.mvn/settings.xml` (mirror = Maven Central) to bypass the corporate Nexus —
+> always pass `-s` with it. `.mvn/maven.config` forces `-Dmaven.compiler.release=25`
+> (same as `maven.compiler.release` in `pom.xml`), so **JDK 25+ is mandatory**; older JDKs fail to compile.
+
+### `build.py` — single cross-platform entry point
+
+All builds go through **`build.py`** (Python 3.8+, stdlib only — no pip install needed).
+It detects the OS (`platform.system()`), finds a JDK >= 25 (valid `JAVA_HOME`, else OS-specific
+search paths, else `javac` on `PATH`), finds `mvn` on `PATH` (`mvn.cmd` on Windows) and always
+passes `-s .mvn/settings.xml`. **Agents: prefer `build.py` over raw `mvn` commands.**
 
 ```bash
-mvn -s ".mvn\settings.xml" javafx:run                               # run the app
-mvn -s ".mvn\settings.xml" compile                                  # compile only
-mvn -s ".mvn\settings.xml" test                                     # run all tests
-mvn -s ".mvn\settings.xml" test -Dtest=MultiThreadedDownloaderTest  # single test class
-mvn -s ".mvn\settings.xml" package                                  # build a JAR
-mvn -s ".mvn\settings.xml" clean package jpackage:jpackage          # build Windows .exe only
-./build-all.sh                                                       # build Windows .exe + Linux binary (requires WSL 2 + Ubuntu)
+python build.py run                       # mvn javafx:run
+python build.py test                      # all tests
+python build.py test --test MultiThreadedDownloaderTest
+python build.py build   [--no-clean]      # clean package jpackage:jpackage → app-image for this OS
+python build.py package [--no-clean]      # build + portable archive (.tar.gz Linux/macOS, .zip Windows)
+python build.py all                       # Windows: .exe/.zip + Linux via WSL 2; elsewhere = package
 ```
 
-Set `JAVA_HOME` before running if not already set:
+Launch it as `./build.py …` or `python3 build.py …` on Linux, `py build.py …` on Windows
+(PowerShell, cmd or Git Bash — no syntax differences).
+
+Env overrides: `JAVA_HOME` (JDK >= 25), `WSL_DISTRO` (default `Ubuntu`), `JAVA_HOME_WSL`.
+
+> ⚠️ `jpackage` only targets the host OS: the Windows `.exe` can't be built on Linux.
+> Don't run two builds at the same time (e.g. terminal + IDE): both write to `target/installer`
+> and jlink fails with `Duplicate entry` / `FileAlreadyExistsException`.
+> Any `mvn clean` (also from the IDE) deletes `target/installer`.
+
+### Toolchain per OS
+
+Detect where you are (`python -c "import platform; print(platform.system())"`, or
+`uname -s` / `/etc/os-release`):
+
+| Environment                       | Install                                                   |
+|-----------------------------------|-----------------------------------------------------------|
+| **Linux — CachyOS / Arch**        | `sudo pacman -S --needed jdk-openjdk maven python`        |
+| **Linux — Debian / Ubuntu / WSL** | `sudo apt install openjdk-25-jdk maven python3` (Ubuntu 25.10+/Debian 13+, else Temurin 25) |
+| **Windows**                       | Temurin/Oracle JDK 25 + Maven + Python 3 (`py` launcher), all on `PATH` |
+
+**CachyOS (current dev machine)** — verified 2026-12: OpenJDK 25.0.5 (`jdk25-openjdk`, system
+default via `archlinux-java`), Maven 3.10.2 (`/usr/bin/mvn`). No `JAVA_HOME` needed.
 
 ```bash
-# Bash / Git Bash
-export JAVA_HOME="C:/Users/hb2savbranca/tools/java/jdk/jdk21.0.11_10"
+archlinux-java status                        # installed JDKs / current default
+sudo archlinux-java set java-25-openjdk      # switch default JDK if several are installed
 ```
 
-```powershell
-# PowerShell
-$env:JAVA_HOME = "C:\Users\hb2savbranca\tools\java\jdk\jdk21.0.11_10"
-```
+**Windows (work machine)** — needs **JDK 25** (the old `jdk21.0.11_10` no longer compiles).
+`build.py` also searches `%USERPROFILE%\tools\java\jdk\*` and `%ProgramFiles%\{Java,Eclipse Adoptium,Microsoft,Zulu,…}\*`.
+To force one: `$env:JAVA_HOME = "C:\Users\hb2savbranca\tools\java\jdk\jdk-25"` (PowerShell) or
+`export JAVA_HOME="C:/Users/hb2savbranca/tools/java/jdk/jdk-25"` (Git Bash) — don't mix syntaxes.
+`python build.py all` additionally requires WSL 2 + Ubuntu with `openjdk-25-jdk`, `maven`, `python3`.
 
-> ⚠️ Do NOT mix syntaxes: `$env:...` is PowerShell-only and will fail in Git Bash.
+Raw Maven equivalents (only the settings path separator changes on Windows: `".mvn\settings.xml"`):
+
+```bash
+mvn -s .mvn/settings.xml javafx:run
+mvn -s .mvn/settings.xml test -Dtest=MultiThreadedDownloaderTest
+mvn -s .mvn/settings.xml clean package jpackage:jpackage
+```
 
 ### Build outputs
 
-| Command                                     | Output                                                                          |
-|---------------------------------------------|---------------------------------------------------------------------------------|
-| `clean package jpackage:jpackage` (Windows) | `target/installer/windows/Linux ISO Downloader/Linux ISO Downloader.exe`        |
-| `./build-all.sh`                            | Windows .exe (above) + `target/installer/linux-iso-downloader-linux-x64.tar.gz` |
+| Command (host)                 | Output                                                                          |
+|--------------------------------|---------------------------------------------------------------------------------|
+| `build` (Windows)              | `target/installer/windows/Linux ISO Downloader/Linux ISO Downloader.exe`        |
+| `package` (Windows)            | above + `target/installer/linux-iso-downloader-windows-x64.zip`                 |
+| `build` (Linux)                | `target/installer/linux/Linux ISO Downloader/bin/Linux ISO Downloader`          |
+| `package` (Linux)              | above + `target/installer/linux-iso-downloader-linux-x64.tar.gz`                |
+| `all` (Windows)                | Windows `package` + Linux `package` (built inside WSL)                          |
 
-`build-all.sh` workflow (Git Bash on Windows, requires WSL 2 Ubuntu with `openjdk-21-jdk` + `maven`):
+`all` workflow on Windows:
 
-1. `mvn clean package` — compile JAR + deps (Windows Maven)
-2. Windows `jpackage:jpackage` — produces `.exe` in `target/installer/windows/`
-3. WSL `jpackage:jpackage` — produces Linux app-image in `target/installer/linux/`
-4. WSL `tar -czf` — packages Linux app-image as `linux-iso-downloader-linux-x64.tar.gz`
+1. `clean package jpackage:jpackage` (Windows JDK) → `.exe` app-image + `.zip`
+2. `wsl -d $WSL_DISTRO -- python3 build.py package --no-compile` → reuses the JAR in `target/`,
+   runs only `jpackage:jpackage` with the Linux JDK and creates the `.tar.gz` inside WSL
+   (so the launcher keeps its executable bit)
 
 Maven OS profiles auto-select the icon format and output dir:
 
 - Windows profile → `icon.ico`, dest = `target/installer/windows`
-- Linux profile → `icon.png`, dest = `target/installer/linux`
+- Linux (unix family) profile → `icon.png`, dest = `target/installer/linux`
 
 ## Architecture
 
@@ -208,4 +248,4 @@ download/
   `jdk.crypto.ec` and `jdk.crypto.cryptoki` are explicitly added via `<addModules>`
   in `pom.xml` to support HTTPS mirrors using ECDSA certificates (e.g. Let's Encrypt E8).
   Maven OS profiles (`windows` / `linux`) auto-select the correct icon format (`.ico` / `.png`)
-  and output directory. `build-all.sh` orchestrates both builds via WSL in one command.
+  and output directory. `build.py all` orchestrates both builds via WSL in one command.

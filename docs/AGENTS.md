@@ -2,7 +2,7 @@
 
 ## Project context
 
-This is a Java 21 + JavaFX 21 desktop application that allows users to select
+This is a Java 25 + JavaFX 25 desktop application that allows users to select
 a Linux distribution, browse available ISO files fetched live from public mirrors
 and show them in a table. Each ISO entry includes details like name and size.
 When the user selects an ISO to download, the app starts a multithreaded
@@ -12,6 +12,13 @@ progress to disk so that users can resume after closing the app.
 
 See `docs/copilot-instructions.md` for full architecture, build commands,
 and coding conventions.
+
+**Build/run/test through `build.py`** (cross-platform, Python 3.8+ stdlib):
+`python build.py {run|test|build|package|all}`. It detects the OS, finds a JDK >= 25 and
+Maven, and passes `.mvn/settings.xml`. Install the toolchain per OS as described in
+`docs/copilot-instructions.md` → *Build & run* (CachyOS: `pacman -S jdk-openjdk maven python`).
+
+**JDK 25+ is required** (`pom.xml` / `.mvn/maven.config` set `release=25`).
 
 ## Available prompt skills
 
