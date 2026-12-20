@@ -13,9 +13,13 @@ public enum Distro {
             "Debian",
             "https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/"
     ),
+    FEDORA(
+            "Fedora",
+            "https://download.fedoraproject.org/pub/fedora/linux/releases/"
+    ),
     LINUX_MINT(
             "Linux Mint",
-            "https://mirrors.edge.kernel.org/linuxmint/stable/"
+            "https://pub.linuxmint.io/stable/"
     ),
     UBUNTU(
             "Ubuntu Desktop LTS",

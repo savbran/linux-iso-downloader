@@ -171,7 +171,7 @@ def cmd_test(args: argparse.Namespace) -> None:
 
 
 def cmd_build(args: argparse.Namespace) -> Path:
-    info(f"Building {SYSTEM} app-image (jpackage)...")
+    info(f"Building the {SYSTEM} executable (jpackage)...")
     # jpackage refuses to overwrite an existing app-image (relevant with --no-clean/--no-compile)
     shutil.rmtree(INSTALLER / os_dir(), ignore_errors=True)
     if args.no_compile:
@@ -179,15 +179,15 @@ def cmd_build(args: argparse.Namespace) -> Path:
     else:
         maven(*([] if args.no_clean else ["clean"]), "package", "jpackage:jpackage")
     image = app_image()
-    print(f"✅  App-image: {image.relative_to(ROOT)}")
-    print(f"    Launch:    \"{launcher(image).relative_to(ROOT)}\"")
+    print(f"✅  Executable: \"{launcher(image).relative_to(ROOT)}\"")
+    print(f"    Folder:     {image.relative_to(ROOT)}  (bundles the Java runtime: copy it whole)")
     return image
 
 
 def cmd_package(args: argparse.Namespace) -> None:
     image = cmd_build(args)
     info("Creating portable archive...")
-    print(f"✅  Archive:   {make_archive(image).relative_to(ROOT)}")
+    print(f"✅  Archive:    {make_archive(image).relative_to(ROOT)}")
 
 
 def cmd_all(args: argparse.Namespace) -> None:

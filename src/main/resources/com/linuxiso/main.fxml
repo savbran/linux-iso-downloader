@@ -43,34 +43,28 @@
                         fill="transparent" visible="false" managed="false" />
                 <Label fx:id="statusLabel" text="Select a distribution to begin." />
             </HBox>
-            <HBox spacing="8">
-                <Button fx:id="downloadButton"
-                        text="⬇  Download selected ISO"
-                        onAction="#onDownloadClicked"
-                        disable="true"
-                        style="-fx-font-size: 14px;"
-                        HBox.hgrow="ALWAYS"
-                        maxWidth="Infinity" />
-                <Button fx:id="cancelButton"
-                        text="⏹  Cancel"
-                        onAction="#onCancelClicked"
-                        visible="false"
-                        managed="false"
-                        style="-fx-font-size: 14px;"
-                        minWidth="120" />
-            </HBox>
+            <Button fx:id="downloadButton"
+                    text="⬇  Download selected ISO"
+                    onAction="#onDownloadClicked"
+                    disable="true"
+                    style="-fx-font-size: 14px;"
+                    maxWidth="Infinity" />
 
-            <!-- Queue section — shown only when ≥1 item is waiting -->
-            <HBox fx:id="queueSection" spacing="8" alignment="CENTER_LEFT"
+            <!-- Downloads section — shown only when the list is not empty -->
+            <HBox fx:id="downloadsSection" spacing="8" alignment="CENTER_LEFT"
                   visible="false" managed="false"
                   style="-fx-padding: 4 0 0 0;">
-                <Label text="📋  Coda download:" style="-fx-font-weight: bold;" />
-                <Button fx:id="clearQueueButton" text="🗑  Svuota coda"
+                <Label fx:id="downloadsSummaryLabel" style="-fx-font-weight: bold;" />
+                <Region HBox.hgrow="ALWAYS" />
+                <Button text="🗑  Svuota coda"
                         onAction="#onClearQueueClicked"
                         style="-fx-font-size: 12px;" />
+                <Button text="🧹  Rimuovi terminati"
+                        onAction="#onClearFinishedClicked"
+                        style="-fx-font-size: 12px;" />
             </HBox>
-            <ListView fx:id="queueListView"
-                      prefHeight="90" maxHeight="120"
+            <ListView fx:id="downloadsListView"
+                      prefHeight="150" maxHeight="200"
                       visible="false" managed="false"
                       style="-fx-font-size: 12px;" />
         </VBox>

@@ -13,8 +13,11 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
+import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
 import javafx.stage.DirectoryChooser;
@@ -22,7 +25,6 @@ import javafx.stage.DirectoryChooser;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -42,27 +44,23 @@ public class MainController {
     @FXML private Circle                       statusIndicator;
     @FXML private Label                        statusLabel;
     @FXML private Button                       downloadButton;
-    @FXML private Button                       cancelButton;
-    @FXML private HBox                         queueSection;
-    @FXML private ListView<String>             queueListView;
-    @FXML private Button                       clearQueueButton;
+    @FXML private HBox                         downloadsSection;
+    @FXML private Label                        downloadsSummaryLabel;
+    @FXML private ListView<DownloadJob>        downloadsListView;
 
     // ── Services & prefs ─────────────────────────────────────────────────────
     private final Map<Distro, DistroService> services = new EnumMap<>(Distro.class);
     private final Preferences prefs = Preferences.userNodeForPackage(MainController.class);
     private static final String PREF_LAST_DIR = "lastDownloadDir";
 
-    // ── Download state ────────────────────────────────────────────────────────
-    private MultiThreadedDownloader currentDownloader;
-    private Path                    currentDownloadPath;
-    private boolean                 isDownloading = false;
+    // ── Parallel downloads ───────────────────────────────────────────────────
+    /** Maximum number of ISOs downloaded at the same time; further requests wait in the queue. */
+    static final int MAX_PARALLEL_DOWNLOADS = 3;
+    /** HTTP connections per ISO: MAX_PARALLEL_DOWNLOADS × this = max connections overall. */
+    static final int THREADS_PER_DOWNLOAD   = 4;
 
-    // ── Download queue ────────────────────────────────────────────────────────
-    private final ArrayDeque<DownloadQueueItem>  downloadQueue  = new ArrayDeque<>();
-    private final ObservableList<String>          queueDisplay   = FXCollections.observableArrayList();
-
-    /** Queued download entry. */
-    private record DownloadQueueItem(IsoFile iso, Path destination, Set<Integer> skipChunks) {}
+    /** All jobs in insertion order (queued, running and finished). FX thread only. */
+    private final ObservableList<DownloadJob> jobs = FXCollections.observableArrayList();
 
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -70,6 +68,7 @@ public class MainController {
     public void initialize() {
         services.put(Distro.CACHYOS,    new CachyOSService());
         services.put(Distro.DEBIAN,     new DebianService());
+        services.put(Distro.FEDORA,     new FedoraService());
         services.put(Distro.LINUX_MINT, new LinuxMintService());
         services.put(Distro.UBUNTU,     new UbuntuService());
         services.put(Distro.ZORIN_OS,   new ZorinOSService());
@@ -108,7 +107,7 @@ public class MainController {
             String lastDir = prefs.get(PREF_LAST_DIR, null);
             if (lastDir == null) { contextMenu.hide(); return; }
             Path isoPath = Path.of(lastDir).resolve(sel.getName());
-            if (Files.exists(isoPath)) {
+            if (Files.exists(isoPath) && findActiveJob(isoPath).isEmpty()) {
                 contextMenu.show(isoTableView, event.getScreenX(), event.getScreenY());
             } else {
                 contextMenu.hide();
@@ -116,11 +115,12 @@ public class MainController {
             event.consume();
         });
 
-        // Bind queue ListView
-        queueListView.setItems(queueDisplay);
+        downloadsListView.setItems(jobs);
+        downloadsListView.setCellFactory(lv -> new DownloadJobCell());
+        updateDownloadsUI();
     }
 
-    // ── Progress refresh ──────────────────────────────────────────────────────
+    // ── Progress refresh (bottom status bar = selected ISO) ──────────────────
 
     private void refreshProgressForSelection(IsoFile iso) {
         if (iso == null) {
@@ -137,6 +137,17 @@ public class MainController {
         }
 
         Path candidate = Path.of(lastDir).resolve(iso.getName());
+        Optional<DownloadJob> active = findActiveJob(candidate);
+        if (active.isPresent()) {
+            DownloadJob job = active.get();
+            downloadProgress.setProgress(Math.max(0, job.progressProperty().get()));
+            setStatusLight(null);
+            statusLabel.setText(job.getState() == DownloadJob.State.RUNNING
+                    ? "⬇  Download in corso — vedi l'elenco Download."
+                    : "⏳  In coda — vedi l'elenco Download.");
+            return;
+        }
+
         DownloadProgressFile.load(candidate).ifPresentOrElse(state -> {
             if (!state.url().equals(iso.getUrl())) {
                 downloadProgress.setProgress(0);
@@ -144,7 +155,7 @@ public class MainController {
                 setStatusLight(null);
                 return;
             }
-            long already = computeAlreadyDownloaded(state.completedChunks(), state.totalBytes(), state.threadCount());
+            long already = computeAlreadyDownloaded(state.completedChunks(), state.totalBytes());
             double pct   = (double) already / state.totalBytes();
             downloadProgress.setProgress(pct);
             setStatusLight(Color.GOLD);
@@ -152,18 +163,17 @@ public class MainController {
                     + " / " + formatBytes(state.totalBytes())
                     + " (" + String.format("%.1f", pct * 100) + "%)");
         }, () -> {
-            Path isoPath = Path.of(lastDir).resolve(iso.getName());
-            if (Files.exists(isoPath) && !Files.exists(DownloadProgressFile.progressPath(isoPath))) {
+            if (Files.exists(candidate) && !Files.exists(DownloadProgressFile.progressPath(candidate))) {
                 try {
-                    long actualSize = Files.size(isoPath);
+                    long actualSize = Files.size(candidate);
                     downloadProgress.setProgress(1.0);
                     setStatusLight(Color.LIMEGREEN);
-                    statusLabel.setText("File già presente: " + isoPath.getFileName()
+                    statusLabel.setText("File già presente: " + candidate.getFileName()
                             + "  (" + formatBytes(actualSize) + ")");
                 } catch (Exception e) {
                     downloadProgress.setProgress(1.0);
                     setStatusLight(Color.RED);
-                    statusLabel.setText("Errore lettura file: " + isoPath.getFileName());
+                    statusLabel.setText("Errore lettura file: " + candidate.getFileName());
                 }
             } else {
                 downloadProgress.setProgress(0);
@@ -171,6 +181,13 @@ public class MainController {
                 setStatusLight(null);
             }
         });
+    }
+
+    private void refreshSelectionIfShowing(Path destination) {
+        IsoFile sel = isoTableView.getSelectionModel().getSelectedItem();
+        if (sel != null && sel.getName().equals(destination.getFileName().toString())) {
+            refreshProgressForSelection(sel);
+        }
     }
 
     // ── ISO list loading ──────────────────────────────────────────────────────
@@ -213,13 +230,19 @@ public class MainController {
         prefs.put(PREF_LAST_DIR, dir.getAbsolutePath());
 
         Path destination = dir.toPath().resolve(selected.getName());
-        Set<Integer> skipChunks = Set.of();
 
-        // Resume / overwrite dialogs
+        // Two writers on the same file would corrupt it.
+        if (findActiveJob(destination).isPresent()) {
+            setStatusLight(Color.GOLD);
+            statusLabel.setText("⚠  " + selected.getName() + " è già in download o in coda.");
+            return;
+        }
+
+        boolean resume = false;
         Optional<DownloadProgressFile.ProgressState> existing = DownloadProgressFile.load(destination);
         if (existing.isPresent() && existing.get().url().equals(selected.getUrl())) {
             DownloadProgressFile.ProgressState state = existing.get();
-            long alreadyBytes = computeAlreadyDownloaded(state.completedChunks(), state.totalBytes(), state.threadCount());
+            long alreadyBytes = computeAlreadyDownloaded(state.completedChunks(), state.totalBytes());
 
             Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
             alert.setTitle("Ripresa disponibile");
@@ -232,7 +255,7 @@ public class MainController {
             alert.getButtonTypes().setAll(resumeBtn, freshBtn, ButtonType.CANCEL);
             Optional<ButtonType> choice = alert.showAndWait();
             if (choice.isEmpty() || choice.get() == ButtonType.CANCEL) return;
-            if (choice.get() == resumeBtn) skipChunks = state.completedChunks();
+            if (choice.get() == resumeBtn) resume = true;
             else DownloadProgressFile.delete(destination);
 
         } else if (Files.exists(destination)) {
@@ -249,145 +272,261 @@ public class MainController {
             } catch (Exception ignored) {}
         }
 
-        // ── Queue or start ────────────────────────────────────────────────────
-        if (isDownloading) {
-            downloadQueue.offer(new DownloadQueueItem(selected, destination, skipChunks));
-            updateQueueUI();
-            statusLabel.setText("⏳  Aggiunto in coda: " + selected.getName()
-                    + "  (" + downloadQueue.size() + " in attesa)");
-            return;
-        }
+        // The dialogs may have taken a while: re-check in case of a concurrent request.
+        if (findActiveJob(destination).isPresent()) return;
 
-        startDownload(selected, destination, skipChunks);
+        enqueue(new DownloadJob(selected, destination, resume));
     }
 
-    // ── Core download logic ───────────────────────────────────────────────────
+    // ── Job scheduling ────────────────────────────────────────────────────────
 
-    private void startDownload(IsoFile iso, Path destination, Set<Integer> skipChunks) {
-        isDownloading       = true;
-        currentDownloadPath = destination;
-        currentDownloader   = new MultiThreadedDownloader();
+    private void enqueue(DownloadJob job) {
+        jobs.add(job);
+        startQueuedJobs();
+        if (job.getState() == DownloadJob.State.QUEUED) {
+            statusLabel.setText("⏳  Aggiunto in coda: " + job.iso().getName()
+                    + "  (max " + MAX_PARALLEL_DOWNLOADS + " download contemporanei)");
+        }
+        refreshSelectionIfShowing(job.destination());
+    }
 
-        final String finalUrl  = iso.getUrl();
-        final Path   finalDest = destination;
+    /** Starts queued jobs (FIFO) until {@link #MAX_PARALLEL_DOWNLOADS} are running. */
+    private void startQueuedJobs() {
+        long running = jobs.stream().filter(j -> j.getState() == DownloadJob.State.RUNNING).count();
+        for (DownloadJob job : List.copyOf(jobs)) {
+            if (running >= MAX_PARALLEL_DOWNLOADS) break;
+            if (job.getState() == DownloadJob.State.QUEUED) {
+                startDownload(job);
+                running++;
+            }
+        }
+        updateDownloadsUI();
+    }
 
-        currentDownloader.setOnChunkCompleted(() -> {
-            try {
-                DownloadProgressFile.save(finalDest, finalUrl,
-                        currentDownloader.getLastContentLength(),
-                        MultiThreadedDownloader.DEFAULT_THREAD_COUNT,
-                        new HashSet<>(currentDownloader.getCompletedChunkIndices()));
-            } catch (Exception ignored) {}
+    private void startDownload(DownloadJob job) {
+        String url  = job.iso().getUrl();
+        Path   dest = job.destination();
+
+        // Resume state is read now, not at enqueue time: it may have changed while queued.
+        Set<Integer> skipChunks = Set.of();
+        if (job.resume()) {
+            skipChunks = DownloadProgressFile.load(dest)
+                    .filter(s -> s.url().equals(url))
+                    .map(DownloadProgressFile.ProgressState::completedChunks)
+                    .orElse(Set.of());
+        }
+
+        MultiThreadedDownloader downloader = new MultiThreadedDownloader(THREADS_PER_DOWNLOAD);
+        job.downloader = downloader;
+        job.setState(DownloadJob.State.RUNNING);
+        job.progressProperty().set(-1);
+        job.messageProperty().set(skipChunks.isEmpty() ? "Avvio…" : "Ripresa…");
+
+        downloader.setOnChunkCompleted(() -> {
+            // Chunks of the same job complete on different worker threads.
+            synchronized (job) {
+                try {
+                    DownloadProgressFile.save(dest, url,
+                            downloader.getLastContentLength(),
+                            THREADS_PER_DOWNLOAD,
+                            new HashSet<>(downloader.getCompletedChunkIndices()));
+                } catch (Exception ignored) {}
+            }
         });
 
-        downloadButton.setDisable(true);
-        downloadProgress.setProgress(0);
-        statusLabel.setText("⬇  Avvio: " + iso.getName() + "…");
-        setStatusLight(null);
-        cancelButton.setVisible(true);
-        cancelButton.setManaged(true);
-
         final Set<Integer> finalSkip = skipChunks;
-
         Task<Void> task = new Task<>() {
             @Override protected Void call() throws Exception {
-                currentDownloader.download(finalUrl, finalDest,
-                        (bytesReceived, totalBytes) -> Platform.runLater(() -> {
-                            statusLabel.setText("⬇  " + iso.getName() + "  "
-                                    + formatBytes(bytesReceived)
-                                    + (totalBytes > 0 ? " / " + formatBytes(totalBytes) : ""));
-                            if (totalBytes > 0)
-                                downloadProgress.setProgress((double) bytesReceived / totalBytes);
-                        }),
-                        finalSkip);
+                downloader.download(url, dest, (bytes, total) -> publishProgress(job, bytes, total), finalSkip);
                 return null;
             }
         };
 
         task.setOnSucceeded(e -> {
-            DownloadProgressFile.delete(finalDest);
-            statusLabel.setText("✅  Completato: " + finalDest.getFileName());
-            downloadProgress.setProgress(1.0);
-            setStatusLight(Color.LIMEGREEN);
-            downloadButton.setDisable(false);
-            cancelButton.setVisible(false);
-            cancelButton.setManaged(false);
-            isDownloading = false;
-            processNextInQueue();          // auto-start next
+            DownloadProgressFile.delete(dest);
+            job.setState(DownloadJob.State.COMPLETED);
+            job.progressProperty().set(1.0);
+            job.messageProperty().set("✅  Completato");
+            onJobFinished(job);
         });
 
         task.setOnFailed(e -> {
             Throwable ex = task.getException();
-            boolean wasCancelled = ex instanceof InterruptedException
-                    && ex.getMessage() != null
-                    && ex.getMessage().toLowerCase().contains("cancelled");
-
-            cancelButton.setVisible(false);
-            cancelButton.setManaged(false);
-            downloadButton.setDisable(false);
-            isDownloading = false;
-
-            if (wasCancelled) {
-                setStatusLight(Color.GOLD);
-                int queued = downloadQueue.size();
-                statusLabel.setText("⏸  Download annullato."
-                        + (queued > 0 ? "  " + queued + " elemento/i in coda (non avviati)." : ""));
-                // Do NOT auto-start on manual cancel — user has explicit control
+            if (job.cancelRequested || downloader.isCancelled()) {
+                job.setState(DownloadJob.State.CANCELLED);
+                job.messageProperty().set("⏸  Annullato (riprendibile)");
             } else {
-                setStatusLight(Color.RED);
-                statusLabel.setText("❌  Download interrotto: " + ex.getMessage());
-                processNextInQueue();      // continue queue on server/network error
+                job.setState(DownloadJob.State.FAILED);
+                job.messageProperty().set("❌  " + ex.getMessage());
             }
+            if (job.progressProperty().get() < 0) job.progressProperty().set(0);
+            onJobFinished(job);
         });
 
+        // A cancel may have arrived between scheduling and now.
+        if (job.cancelRequested) downloader.cancel();
         Thread.ofVirtual().start(task);
     }
 
-    // ── Queue management ──────────────────────────────────────────────────────
-
-    private void processNextInQueue() {
-        Platform.runLater(() -> {
-            if (downloadQueue.isEmpty()) {
-                updateQueueUI();
-                return;
-            }
-            DownloadQueueItem next = downloadQueue.poll();
-            updateQueueUI();
-            startDownload(next.iso(), next.destination(), next.skipChunks());
-        });
+    /**
+     * Called from worker threads for every buffer written. Only the latest value is kept and at most
+     * one UI update is pending per job, so N parallel downloads can't flood the FX thread.
+     */
+    private void publishProgress(DownloadJob job, long bytes, long total) {
+        job.latestBytes.set(bytes);
+        job.latestTotal.set(total);
+        if (job.uiUpdatePending.compareAndSet(false, true)) {
+            Platform.runLater(() -> {
+                job.uiUpdatePending.set(false);
+                if (job.getState() != DownloadJob.State.RUNNING) return;
+                long b = job.latestBytes.get();
+                long t = job.latestTotal.get();
+                job.messageProperty().set(formatBytes(b) + (t > 0 ? " / " + formatBytes(t) : ""));
+                if (t > 0) job.progressProperty().set((double) b / t);
+            });
+        }
     }
 
-    private void updateQueueUI() {
-        queueDisplay.clear();
-        int pos = 1;
-        for (DownloadQueueItem item : downloadQueue) {
-            queueDisplay.add(pos++ + ".  ⏳  " + item.iso().getName());
+    private void onJobFinished(DownloadJob job) {
+        startQueuedJobs();
+        refreshSelectionIfShowing(job.destination());
+    }
+
+    // ── Per-job actions (buttons in the downloads list) ──────────────────────
+
+    private void cancelJob(DownloadJob job) {
+        job.cancelRequested = true;
+        if (job.getState() == DownloadJob.State.QUEUED) {
+            jobs.remove(job);
+            updateDownloadsUI();
+            refreshSelectionIfShowing(job.destination());
+        } else if (job.downloader != null) {
+            job.messageProperty().set("Annullamento…");
+            job.downloader.cancel();
         }
-        boolean hasItems = !downloadQueue.isEmpty();
-        queueSection.setVisible(hasItems);
-        queueSection.setManaged(hasItems);
-        queueListView.setVisible(hasItems);
-        queueListView.setManaged(hasItems);
+    }
+
+    private void retryJob(DownloadJob job) {
+        if (findActiveJob(job.destination()).isPresent()) return;
+        jobs.remove(job);
+        enqueue(new DownloadJob(job.iso(), job.destination(), true));
+    }
+
+    private void removeJob(DownloadJob job) {
+        if (job.isActive()) return;
+        jobs.remove(job);
+        updateDownloadsUI();
     }
 
     @FXML
     private void onClearQueueClicked() {
-        downloadQueue.clear();
-        updateQueueUI();
+        jobs.removeIf(j -> j.getState() == DownloadJob.State.QUEUED);
+        updateDownloadsUI();
         statusLabel.setText("Coda svuotata.");
     }
 
-    // ── Cancel ────────────────────────────────────────────────────────────────
-
     @FXML
-    private void onCancelClicked() {
-        if (currentDownloader != null) {
-            currentDownloader.cancel();
+    private void onClearFinishedClicked() {
+        jobs.removeIf(j -> !j.isActive());
+        updateDownloadsUI();
+    }
+
+    /** Cancels every running download; called when the window is closed. */
+    public void shutdown() {
+        for (DownloadJob job : jobs) {
+            job.cancelRequested = true;
+            if (job.downloader != null) job.downloader.cancel();
         }
-        cancelButton.setVisible(false);
-        cancelButton.setManaged(false);
-        downloadButton.setDisable(false);
-        // isDownloading will be set false by task.setOnFailed
+    }
+
+    private Optional<DownloadJob> findActiveJob(Path destination) {
+        Path normalized = destination.toAbsolutePath().normalize();
+        return jobs.stream()
+                .filter(DownloadJob::isActive)
+                .filter(j -> j.destination().toAbsolutePath().normalize().equals(normalized))
+                .findFirst();
+    }
+
+    private void updateDownloadsUI() {
+        long running = jobs.stream().filter(j -> j.getState() == DownloadJob.State.RUNNING).count();
+        long queued  = jobs.stream().filter(j -> j.getState() == DownloadJob.State.QUEUED).count();
+        downloadsSummaryLabel.setText("📥  Download: " + running + " in corso, " + queued + " in coda"
+                + "  (max " + MAX_PARALLEL_DOWNLOADS + " contemporanei)");
+        boolean visible = !jobs.isEmpty();
+        downloadsSection.setVisible(visible);
+        downloadsSection.setManaged(visible);
+        downloadsListView.setVisible(visible);
+        downloadsListView.setManaged(visible);
+    }
+
+    /** Row of the downloads list: name, progress bar, status text and action buttons. */
+    private final class DownloadJobCell extends ListCell<DownloadJob> {
+        private static final String BAR_RUNNING_COLOR   = "#b0306a"; // purple red
+        private static final String BAR_COMPLETED_COLOR = "#2e9e44"; // green
+        private final Label       name     = new Label();
+        private final ProgressBar bar      = new ProgressBar();
+        private final Label       message  = new Label();
+        private final Button      cancel   = new Button("⏹");
+        private final Button      retry    = new Button("↻");
+        private final Button      remove   = new Button("✖");
+        private final HBox        root;
+        private final javafx.beans.value.ChangeListener<DownloadJob.State> stateListener =
+                (obs, o, n) -> { if (getItem() != null) updateButtons(getItem()); };
+        private DownloadJob observed;
+
+        DownloadJobCell() {
+            bar.setMaxWidth(Double.MAX_VALUE);
+            message.setMinWidth(220);
+            cancel.setTooltip(new Tooltip("Annulla"));
+            retry.setTooltip(new Tooltip("Riprendi"));
+            remove.setTooltip(new Tooltip("Rimuovi dall'elenco"));
+            VBox left = new VBox(2, name, bar);
+            HBox.setHgrow(left, Priority.ALWAYS);
+            root = new HBox(8, left, message, cancel, retry, remove);
+            root.setAlignment(Pos.CENTER_LEFT);
+        }
+
+        @Override
+        protected void updateItem(DownloadJob job, boolean empty) {
+            super.updateItem(job, empty);
+            bar.progressProperty().unbind();
+            message.textProperty().unbind();
+            if (observed != null) observed.stateProperty().removeListener(stateListener);
+            observed = null;
+            if (empty || job == null) {
+                setGraphic(null);
+                return;
+            }
+            name.setText(job.iso().getName());
+            bar.progressProperty().bind(job.progressProperty());
+            message.textProperty().bind(job.messageProperty());
+            cancel.setOnAction(e -> cancelJob(job));
+            retry.setOnAction(e -> retryJob(job));
+            remove.setOnAction(e -> removeJob(job));
+            updateButtons(job);
+            observed = job;
+            job.stateProperty().addListener(stateListener);
+            setGraphic(root);
+        }
+
+        private void updateButtons(DownloadJob job) {
+            boolean active   = job.isActive();
+            boolean canRetry = job.getState() == DownloadJob.State.CANCELLED
+                    || job.getState() == DownloadJob.State.FAILED;
+            show(cancel, active);
+            show(retry, canRetry);
+            show(remove, !active);
+            bar.setStyle(switch (job.getState()) {
+                case RUNNING   -> "-fx-accent: " + BAR_RUNNING_COLOR + ";";
+                case COMPLETED -> "-fx-accent: " + BAR_COMPLETED_COLOR + ";";
+                default        -> "";
+            });
+        }
+
+        private static void show(Button b, boolean visible) {
+            b.setVisible(visible);
+            b.setManaged(visible);
+        }
     }
 
     // ── Remove file ───────────────────────────────────────────────────────────
@@ -399,6 +538,7 @@ public class MainController {
         if (lastDir == null) return;
 
         Path isoPath = Path.of(lastDir).resolve(sel.getName());
+        if (findActiveJob(isoPath).isPresent()) return;
         try {
             Files.deleteIfExists(DownloadProgressFile.progressPath(isoPath));
             Files.deleteIfExists(isoPath);
@@ -414,7 +554,7 @@ public class MainController {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private static long computeAlreadyDownloaded(Set<Integer> completed, long totalBytes, int threadCount) {
+    private static long computeAlreadyDownloaded(Set<Integer> completed, long totalBytes) {
         return MultiThreadedDownloader.splitIntoChunks(totalBytes).stream()
                 .filter(c -> completed.contains(c.getIndex()))
                 .mapToLong(DownloadChunk::getSize)

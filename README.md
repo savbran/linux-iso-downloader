@@ -2,8 +2,9 @@
 
 JavaFX 25 desktop app to browse and download Linux ISOs from official mirrors,
 with multithreaded HTTP Range requests and cancel/resume support.
+Up to 3 ISOs download in parallel; further requests wait in a queue.
 
-**Distros:** CachyOS · Debian (Live) · Linux Mint · Ubuntu Desktop LTS · ZorinOS
+**Distros:** CachyOS · Debian (Live) · Fedora (Workstation, KDE) · Linux Mint · Ubuntu Desktop LTS · ZorinOS
 
 ---
 
@@ -13,19 +14,10 @@ with multithreaded HTTP Range requests and cancel/resume support.
 - Maven always runs with `-s .mvn/settings.xml` (handled by `build.py`): it bypasses your
   usual Maven repo and uses Maven Central for JavaFX and jpackage dependencies.
 
-### Install the toolchain
+## Build & run — `build.py`
 
-```bash
-sudo pacman -S --needed jdk-openjdk maven python   # Arch / CachyOS
-sudo apt install openjdk-25-jdk maven python3      # Debian / Ubuntu
-```
-
-Windows: install JDK 25 (e.g. [Temurin](https://adoptium.net)), Maven and Python 3, all on `PATH`.
-
-## Build & run — `build.py` (Linux, Windows, macOS)
-
-One script for every OS. It detects the OS, finds a JDK >= 25 (or uses `JAVA_HOME`) and Maven.
-Use `./build.py` or `python3 build.py` on Linux, and `py build.py` on Windows (PowerShell, cmd or Git Bash).
+One cross-platform script (Python stdlib only). It detects the OS, finds a JDK >= 25
+(or uses `JAVA_HOME`) and Maven.
 
 ```bash
 python build.py run                       # start the app from source
@@ -39,33 +31,94 @@ python build.py --help
 
 `--no-clean` skips `mvn clean` for `build`, `package` and `all`.
 
-### Outputs
+> `jpackage` only builds for the **host OS**: the Linux executable is built on Linux
+> (or WSL), the Windows `.exe` on Windows. The executable is not a single file: it lives in a
+> `Linux ISO Downloader` folder that also bundles its own Java runtime. Copy the whole folder
+> (or the archive) to another PC and it runs without Java installed.
 
-| OS      | Executable                                                                 | Archive (`package`)                                      |
-|---------|----------------------------------------------------------------------------|----------------------------------------------------------|
-| Linux   | `target/installer/linux/Linux ISO Downloader/bin/Linux ISO Downloader`     | `target/installer/linux-iso-downloader-linux-x64.tar.gz` |
-| Windows | `target/installer/windows/Linux ISO Downloader/Linux ISO Downloader.exe`   | `target/installer/linux-iso-downloader-windows-x64.zip`  |
+## Creating the Linux executable
 
-The app-image bundles its own Java runtime: copy the whole `Linux ISO Downloader` folder
-(or the archive) to another PC, and it runs without Java installed.
+### 1. Install the toolchain
 
 ```bash
-# Linux: run the portable build on another PC
+sudo pacman -S --needed jdk-openjdk maven python   # Arch / CachyOS
+sudo apt install openjdk-25-jdk maven python3      # Debian / Ubuntu
+java -version && mvn -v                            # verify: JDK >= 25
+```
+
+To force a specific JDK: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk`.
+
+### 2. Build
+
+```bash
+python build.py build       # executable only
+python build.py package     # executable + portable .tar.gz
+```
+
+(`python3 build.py …` or `./build.py …` work too.)
+
+### 3. Output
+
+| File                                                                     | Description               |
+|--------------------------------------------------------------------------|---------------------------|
+| `target/installer/linux/Linux ISO Downloader/bin/Linux ISO Downloader`   | executable (ELF)          |
+| `target/installer/linux-iso-downloader-linux-x64.tar.gz`                 | portable archive          |
+
+```bash
+# run it
+"./target/installer/linux/Linux ISO Downloader/bin/Linux ISO Downloader"
+
+# on another Linux PC (no Java needed)
 tar -xzf linux-iso-downloader-linux-x64.tar.gz
 "Linux ISO Downloader/bin/Linux ISO Downloader"
 ```
 
-### Notes
+> On Linux `python build.py all` is the same as `package`: the Windows `.exe` can't be built here.
 
-- `jpackage` only builds for the **host OS**: the Windows `.exe` must be built on Windows.
-  `build.py all` on Windows also builds the Linux version inside WSL 2. That needs Ubuntu with
-  `openjdk-25-jdk`, `maven` and `python3`; override with `WSL_DISTRO` / `JAVA_HOME_WSL`.
-  On Linux, `all` is the same as `package`.
+## Creating the Windows executable
+
+### 1. Install the toolchain
+
+- JDK 25 (e.g. [Temurin](https://adoptium.net)), Maven 3.x and Python 3 (`py` launcher), all on `PATH`.
+- `build.py` finds the JDK in `%ProgramFiles%\{Java,Eclipse Adoptium,Microsoft,Zulu,…}` and
+  `%USERPROFILE%\tools\java\jdk\*`. To force one:
+
+```powershell
+$env:JAVA_HOME = "C:\path\to\jdk-25"        # PowerShell
+```
+
+```bash
+export JAVA_HOME="C:/path/to/jdk-25"         # Git Bash
+```
+
+### 2. Build
+
+Same commands in PowerShell, cmd or Git Bash:
+
+```powershell
+py build.py build       # .exe only
+py build.py package     # .exe + portable .zip
+py build.py all         # .exe + .zip + Linux executable/.tar.gz built inside WSL 2
+```
+
+`all` requires WSL 2 with Ubuntu and `openjdk-25-jdk`, `maven`, `python3` installed inside it.
+Override the distro or JDK with `WSL_DISTRO` / `JAVA_HOME_WSL`.
+
+### 3. Output
+
+| File                                                                       | Description          |
+|----------------------------------------------------------------------------|----------------------|
+| `target\installer\windows\Linux ISO Downloader\Linux ISO Downloader.exe`   | executable           |
+| `target\installer\linux-iso-downloader-windows-x64.zip`                    | portable archive     |
+| `target\installer\linux\…` + `linux-iso-downloader-linux-x64.tar.gz`       | only with `all`      |
+
+To distribute, copy the whole `Linux ISO Downloader` folder or the `.zip` (not the `.exe` alone).
+
+## Troubleshooting
+
 - Any `mvn clean …` (also from the IDE Maven panel) **deletes `target/installer`**, and
-  `mvn package` alone builds only the JAR.
+  `mvn package` alone builds only the JAR: use `build.py build`/`package` for the executable.
 - Don't run two builds at once (e.g. terminal + IDE): jlink fails with `Duplicate entry`.
-- Force a specific JDK with `JAVA_HOME`, e.g. `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk`
-  (Linux) or `$env:JAVA_HOME = "C:\path\to\jdk-25"` (PowerShell).
 
 ## Architecture & conventions
 

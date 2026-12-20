@@ -19,6 +19,8 @@ Add a new Linux distribution to the ISO downloader.
        for standard Apache auto-index prefer `ApacheDirParser.sizeFromRow(link)`)
      - Two-level version subdirs → `LinuxMintService` or `ZorinOSService`
      - Recursive date/name subdirs → `CachyOSService`
+     - Redirector to nearby mirror + fixed edition subdirs → `FedoraService`
+   - If a listing returns a "not a bot" page or nothing, set an explicit `userAgent(...)`
    - Use `ApacheDirParser.sizeFromRow(link)` to extract file size from Apache/nginx listings
      (handles table, `<pre>`, `&nbsp;`, SI units `3.2G` and IEC units `2.8 GiB`)
    - If the mirror page has no size info in the HTML, fire **parallel HEAD requests**

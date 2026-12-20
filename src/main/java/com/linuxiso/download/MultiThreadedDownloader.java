@@ -72,13 +72,21 @@ public class MultiThreadedDownloader {
     }
 
     /**
-     * Cancels an in-progress download. The download task will throw {@link InterruptedException}.
+     * Cancels the download (also if called before {@code download()} starts). The download call
+     * throws {@link InterruptedException}. A cancelled instance stays cancelled: create a new one to retry.
      */
     public void cancel() {
         cancelled = true;
         if (executor != null) {
             executor.shutdownNow();
         }
+    }
+
+    /**
+     * Returns {@code true} once {@link #cancel()} has been called.
+     */
+    public boolean isCancelled() {
+        return cancelled;
     }
 
     /**
@@ -118,10 +126,11 @@ public class MultiThreadedDownloader {
     public void download(String url, Path destination,
                          BiConsumer<Long, Long> onProgress,
                          Set<Integer> skipChunks) throws IOException, InterruptedException {
-        cancelled = false;
         completedChunkIndices.clear();
+        throwIfCancelled();
 
         long contentLength = getContentLength(url);
+        throwIfCancelled();
 
         if (contentLength <= 0 || !supportsRangeRequests(url)) {
             downloadSingleThread(url, destination, onProgress);
@@ -131,6 +140,7 @@ public class MultiThreadedDownloader {
         lastContentLength = contentLength;
 
         lastChunks = splitIntoChunks(contentLength);
+        throwIfCancelled();
         completedChunkIndices.addAll(skipChunks);
 
         long alreadyDownloaded = lastChunks.stream()
@@ -140,6 +150,7 @@ public class MultiThreadedDownloader {
 
         long[] bytesWritten = {alreadyDownloaded};
         executor = Executors.newFixedThreadPool(threadCount);
+        if (cancelled) executor.shutdownNow(); // cancel() raced with executor creation
         List<Future<?>> futures = new ArrayList<>();
 
         try (RandomAccessFile raf = new RandomAccessFile(destination.toFile(), "rw")) {
@@ -173,6 +184,10 @@ public class MultiThreadedDownloader {
             }
         }
 
+        throwIfCancelled();
+    }
+
+    private void throwIfCancelled() throws InterruptedException {
         if (cancelled) {
             throw new InterruptedException("Download cancelled by user");
         }

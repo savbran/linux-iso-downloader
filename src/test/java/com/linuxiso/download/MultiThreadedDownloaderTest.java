@@ -2,6 +2,7 @@ package com.linuxiso.download;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,5 +29,16 @@ class MultiThreadedDownloaderTest {
 
         long totalCovered = chunks.stream().mapToLong(DownloadChunk::getSize).sum();
         assertEquals(total, totalCovered, "Chunks must cover the entire file exactly");
+    }
+
+    @Test
+    void cancelBeforeDownload_abortsWithoutNetworkAccess() {
+        MultiThreadedDownloader downloader = new MultiThreadedDownloader(2);
+        downloader.cancel();
+
+        // Port 9 is unreachable: without the early check this would fail with an IOException instead.
+        assertThrows(InterruptedException.class, () ->
+                downloader.download("http://127.0.0.1:9/test.iso", Path.of("unused.iso"), null));
+        assertTrue(downloader.isCancelled());
     }
 }

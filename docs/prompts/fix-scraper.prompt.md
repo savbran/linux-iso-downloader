@@ -24,6 +24,16 @@ The ISO scraper for a Linux distribution is broken or returning no results.
 - All `DistroService` implementations use
   `Jsoup.connect(url).timeout(10_000).get()` — keep this consistent
 
+- Linux Mint uses the official `https://pub.linuxmint.io/stable/` (current ISO mirror list:
+  the "Download mirrors" table on the latest edition page linked from https://linuxmint.com/download.php).
+  `LinuxMintService.MIRRORS` holds fallbacks tried in order on IOException or empty result;
+  versions are sorted with `VERSION_ORDER` (numeric), never by listing order.
+
+- Fedora uses the redirector `https://download.fedoraproject.org/pub/fedora/linux/releases/`
+  (lands on a nearby mirror → use `root.location()` / `absUrl()`), editions `Workstation` and `KDE`
+  under `<ver>/<Edition>/x86_64/iso/`. If the listing is empty, check for a bot-challenge page
+  (Anubis: title "Making sure you're not a bot!") and keep the explicit `USER_AGENT`.
+
 - ZorinOS uses `https://mirror.23m.com/zorinos/isos/` — two-level Apache directory
   listing (version dirs like `15/`, `16/`); scan all version subdirs for `.iso` files
 

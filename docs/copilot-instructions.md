@@ -99,12 +99,17 @@ Maven OS profiles auto-select the icon format and output dir:
 ## Architecture
 
 ```
-App.java                        Entry point; loads main.fxml
-ui/MainController.java          Single FXML controller for the whole UI
-resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table, bottom = progress + buttons + queue
+App.java                        Entry point; loads main.fxml, sets the window/taskbar icon
+                                (resources/com/linuxiso/icon.png = copy of src/main/packaging/icon.png;
+                                jpackage --icon only applies to the launcher file)
+ui/MainController.java          Single FXML controller for the whole UI (incl. parallel download scheduling)
+ui/DownloadJob.java             One downloads-list entry: IsoFile, destination, resume flag, JavaFX
+                                properties (state QUEUED/RUNNING/COMPLETED/FAILED/CANCELLED, progress, message)
+resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table,
+                                bottom = selected-ISO status + Download button + downloads list
 
 model/
-  Distro.java                   Enum of 5 supported distros (CACHYOS, DEBIAN, LINUX_MINT, UBUNTU, ZORIN_OS)
+  Distro.java                   Enum of 6 supported distros (CACHYOS, DEBIAN, FEDORA, LINUX_MINT, UBUNTU, ZORIN_OS)
                                 Each carries displayName + baseUrl for mirror scraping
   IsoFile.java                  Value object: name, url, sizeBytes, checksum
 
@@ -118,7 +123,16 @@ service/
                                 Uses pool.shutdown() before f.get() loop to avoid try-with-resources blocking.
     CachyOSService.java         Recursive: scans all date-named subdirs (e.g. 260308/, 260426/) under
                                 https://mirror.cachyos.org/ISO/desktop/ — table listing with IEC sizes ("2.8 GiB").
-    LinuxMintService.java       Two-level: first finds latest version dir, then lists ISOs
+    FedoraService.java          Via official redirector https://download.fedoraproject.org/pub/fedora/linux/releases/
+                                (redirects to a nearby mirror; resolve links with absUrl()). Newest release dir
+                                (sorted numerically) with ISOs; lists only <ver>/{Workstation,KDE}/x86_64/iso/.
+                                Sends explicit USER_AGENT: dl.fedoraproject.org shows an Anubis bot challenge
+                                to browser-like UAs (Jsoup default) → empty listing.
+    LinuxMintService.java       Two-level: official mirror https://pub.linuxmint.io/stable/ (nginx, gzip,
+                                rounded sizes "3G"); falls back to mirror.dogado.de, then mirrors.kernel.org
+                                (kernel.org/edge.kernel.org time out since 2026-12). Version dirs ("22.3/", "27/")
+                                are sorted numerically (listing order is NOT reliable: "22/" can follow "22.3/");
+                                lists the newest version that already contains ISOs (new dirs may be empty).
     UbuntuService.java          Two-level: scans version dirs "YY.04/" (even year >= 24) under
                                 https://releases.ubuntu.com/ — enters each "<ver>" subdir directly;
                                 collects only desktop-amd64 .iso files via selector
@@ -135,29 +149,34 @@ download/
   DownloadChunk.java            Byte-range value object (index, startByte, endByte)
   MultiThreadedDownloader.java  HEAD → 50 MB chunk split → parallel download with RandomAccessFile
                                 Supports cancel() and resume via skipChunks. Fires onChunkCompleted callback.
+                                Single-use: cancel() before/while download() runs → InterruptedException;
+                                isCancelled() tells cancel apart from network errors.
   DownloadProgressFile.java     Reads/writes <file>.ldprogress alongside partial ISOs for persistent resume.
                                 Format: Java .properties (url, totalBytes, threadCount, completedChunks).
 ```
 
 ### UI behaviour
 
-- **Status indicator** (`Circle` next to `statusLabel`): colour-coded download/file state:
-    - 🟢 `LIMEGREEN` — download completed successfully, or full file already on disk
-    - 🟡 `GOLD`      — download cancelled by user, or partial file (.ldprogress) found on disk
-    - 🔴 `RED`       — download interrupted by server/network error, or file read error
-    - hidden — no file on disk; during active download; on distro change
+- **Bottom status bar** (`downloadProgress` + `statusLabel` + `statusIndicator`) shows the state of
+  the **selected ISO** on disk; per-download progress lives in the downloads list.
+- **Status indicator** (`Circle` next to `statusLabel`):
+    - 🟢 `LIMEGREEN` — full file already on disk
+    - 🟡 `GOLD`      — partial file (.ldprogress) found on disk, or duplicate download request
+    - 🔴 `RED`       — file read/remove error
+    - hidden — no file on disk; ISO currently downloading/queued; on distro change
 - **Double-click** on a table row triggers `onDownloadClicked()` (same as the Download button).
-- **Right-click** on a row whose ISO is on disk shows a context menu with **"🗑 Rimuovi file"**,
+- **Right-click** on a row whose ISO is on disk (and not downloading) shows **"🗑 Rimuovi file"**,
   which deletes the ISO and its `.ldprogress`, then resets the status bar.
-- **Download queue**: if a download is already running when the user clicks Download (or
-  double-clicks), the new request is appended to an `ArrayDeque<DownloadQueueItem>`.
-    - The queue section (`HBox` + `ListView`) appears automatically in the bottom panel
-      when ≥ 1 item is waiting; hidden when empty.
-    - On **success** or **server/network error**: next item in queue starts automatically.
-    - On **user cancel**: queue is paused (not auto-started); items remain visible.
-    - **"🗑 Svuota coda"** button clears all pending items.
-    - `DownloadQueueItem` is a private `record(IsoFile iso, Path destination, Set<Integer> skipChunks)`
-      inside `MainController`.
+- **Parallel downloads**: up to `MAX_PARALLEL_DOWNLOADS` (3) ISOs download at the same time, each
+  with `THREADS_PER_DOWNLOAD` (4) HTTP connections → max 12 connections. Further requests wait
+  as `QUEUED` and start FIFO as soon as a slot frees up (success, error or cancel).
+    - The downloads section (summary label + `ListView<DownloadJob>`) appears when the list is
+      not empty. Each row: name, progress bar, status text, buttons ⏹ Annulla (queued/running),
+      ↻ Riprendi (cancelled/failed → re-queued with resume), ✖ Rimuovi dall'elenco (finished).
+    - **"🗑 Svuota coda"** removes queued jobs; **"🧹 Rimuovi terminati"** removes finished ones.
+    - The same destination file can't be queued/downloaded twice (`findActiveJob`).
+    - Closing the window cancels running downloads (`App` → `MainController.shutdown()`);
+      `.ldprogress` is kept so they can be resumed later.
 
 ### Data flow
 
@@ -175,15 +194,18 @@ download/
     - If `.ldprogress` found for the URL → dialog: Resume / Restart
     - If ISO file exists without `.ldprogress` → dialog: Overwrite / Cancel
     - Otherwise → fresh download
-    - **If another download is already running** → item is queued (see queue behaviour above)
+    - If that file is already downloading/queued → refused (GOLD warning)
+    - A `DownloadJob` is added; it starts now if < 3 are running, otherwise it waits in the queue.
+      The resume chunks are read from `.ldprogress` **when the job starts**, not when it is queued.
 
 5. `MultiThreadedDownloader.download(url, path, BiConsumer<Long,Long>, skipChunks)` runs on a virtual thread.
    After each completed chunk, `onChunkCompleted` callback saves updated `.ldprogress` to disk.
 
-6. Progress updates dispatched to JavaFX thread via `Platform.runLater()`.
+6. Progress updates are throttled per job (latest value in `AtomicLong`s + one pending
+   `Platform.runLater()` at a time) so parallel downloads don't flood the JavaFX thread.
    Format: `< 1 MB → "X KB"`, `< 1 GB → "X.XXX MB"`, `≥ 1 GB → "X.XXX GB"`.
 
-7. On success: `.ldprogress` deleted. On cancel: `.ldprogress` kept for future resume.
+7. On success: `.ldprogress` deleted. On cancel/error: `.ldprogress` kept for future resume.
 
 ## Key conventions
 
@@ -195,7 +217,8 @@ download/
   (3) registering it in `MainController.initialize()`.
 
 - **Chunk size is fixed at 50 MB** (`MultiThreadedDownloader.CHUNK_SIZE_BYTES`).
-  8 threads download concurrently (`DEFAULT_THREAD_COUNT`). This gives fine-grained
+  The UI uses 4 threads per ISO (`MainController.THREADS_PER_DOWNLOAD`; the downloader's
+  `DEFAULT_THREAD_COUNT` is 8). Chunk indices don't depend on the thread count. This gives fine-grained
   resume: at most 50 MB is re-downloaded after an interruption.
 
 - **Multithreaded download** uses `RandomAccessFile.seek()` + `synchronized(raf)`
@@ -215,15 +238,12 @@ download/
 - **No DI framework** — services are instantiated directly in `MainController`.
   Keep this simple unless the project grows significantly.
 
-- **Download queue** is managed entirely in `MainController` via `ArrayDeque<DownloadQueueItem>`
-  and an `ObservableList<String>` bound to the queue `ListView`. The `isDownloading` boolean
-  flag (JavaFX thread only) gates whether `startDownload()` is called immediately or the item
-  is offered to the queue. `processNextInQueue()` is called on success and on non-cancelled
-  failure; never on user cancel.
-
-- **`startDownload(IsoFile, Path, Set<Integer>)`** is the extracted core download method —
-  sets `isDownloading = true`, wires up the `Task<Void>`, and resets it to `false` in both
-  `setOnSucceeded` and `setOnFailed`.
+- **Download scheduling** lives in `MainController`: `ObservableList<DownloadJob> jobs`
+  (JavaFX thread only) bound to the downloads `ListView`. `enqueue()` → `startQueuedJobs()` starts
+  QUEUED jobs until `MAX_PARALLEL_DOWNLOADS` are RUNNING; `onJobFinished()` calls it again.
+  `startDownload(DownloadJob)` creates a new `MultiThreadedDownloader` per job (never reuse one),
+  saves `.ldprogress` under `synchronized (job)` and detects cancel via `isCancelled()`,
+  not via the exception message.
 
 - **Status indicator** is a `javafx.scene.shape.Circle` (radius 7) placed left of `statusLabel`
   in an `HBox`. Managed via `setStatusLight(Color)` in `MainController` — always call this
