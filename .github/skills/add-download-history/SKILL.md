@@ -36,4 +36,4 @@ Implement a persistent download history so the user can see previously downloade
 ## Finish
 
 - Add focused offline unit tests, run `python build.py test` and `python build.py package`.
-- Update `AGENTS.md` (Architecture, UI behaviour) and `README.md` if user-visible.
+- Update `.github/copilot-instructions.md` (Architecture, UI behaviour) and `README.md` if user-visible.

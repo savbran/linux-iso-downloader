@@ -55,8 +55,8 @@ to list, ask before implementing; find the official mirror on the distro's websi
    see `LinuxMintServiceTest` / `FedoraServiceTest`). Verify against the live mirror with a
    temporary test that prints `fetchAvailableIsos()`, then delete it.
 
-5. Update the **Distros:** lines in `README.md` and `AGENTS.md`, the Architecture section of
-   `AGENTS.md` (`Distro.java` count + service description) and add a mirror note to
+5. Update the **Distros:** lines in `README.md` and `.github/copilot-instructions.md`, the Architecture section of
+   `.github/copilot-instructions.md` (`Distro.java` count + service description) and add a mirror note to
    `.github/skills/fix-scraper/SKILL.md`.
 
 6. Run `python build.py test` and `python build.py package`.
