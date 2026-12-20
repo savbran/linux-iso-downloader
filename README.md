@@ -122,4 +122,4 @@ To distribute, copy the whole `Linux ISO Downloader` folder or the `.zip` (not t
 
 ## Architecture & conventions
 
-See [`docs/copilot-instructions.md`](docs/copilot-instructions.md).
+See [`AGENTS.md`](AGENTS.md) (AI/agent context) and the skills in [`.github/skills/`](.github/skills/).

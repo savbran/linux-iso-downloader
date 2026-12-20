@@ -1,15 +1,20 @@
 ---
-mode: agent
-description: Add support for a new Linux distribution to the downloader
+name: add-distro
+description: Add support for a new Linux distribution (mirror scraper + Distro enum entry) to the Linux ISO Downloader. Use when the user asks to add a distro or new ISO editions.
 ---
 
-Add a new Linux distribution to the ISO downloader.
+Add a new Linux distribution to the ISO downloader. If the user didn't say which editions/ISOs
+to list, ask before implementing; find the official mirror on the distro's website.
 
 ## Steps
 
 1. Add a new entry to `src/main/java/com/linuxiso/model/Distro.java`:
-   - Display name
-   - Base URL of the distro's ISO mirror (must be a publicly accessible directory listing)
+   - Keep entries in alphabetical order (the list in the UI follows the enum order)
+   - Display name (shown in the UI list)
+   - Base URL of the distro's ISO mirror (must be a publicly accessible directory listing);
+     the service reads it as `private static final String BASE_URL = Distro.X.getBaseUrl();`
+   - Check first that the mirror answers within 10 s and supports Range requests:
+     `curl -m 10 -sI -r 0-0 <iso-url>` → `206 Partial Content` (otherwise downloads are single-threaded)
 
 2. Create `src/main/java/com/linuxiso/service/impl/<DistroName>Service.java`:
    - Implement `DistroService`
@@ -46,9 +51,12 @@ Add a new Linux distribution to the ISO downloader.
    services.put(Distro.<NEW_ENTRY>, new <DistroName>Service());
    ```
 
-4. Add a unit test if the scraping logic is non-trivial.
+4. Add an offline unit test if the scraping logic is non-trivial (e.g. version sorting:
+   see `LinuxMintServiceTest` / `FedoraServiceTest`). Verify against the live mirror with a
+   temporary test that prints `fetchAvailableIsos()`, then delete it.
 
-## New distro to add
-<!-- Replace with the distro details -->
-- Name: 
-- Mirror URL: 
+5. Update the **Distros:** lines in `README.md` and `AGENTS.md`, the Architecture section of
+   `AGENTS.md` (`Distro.java` count + service description) and add a mirror note to
+   `.github/skills/fix-scraper/SKILL.md`.
+
+6. Run `python build.py test` and `python build.py package`.

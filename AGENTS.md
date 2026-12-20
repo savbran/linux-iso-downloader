@@ -1,13 +1,24 @@
-# Copilot Instructions
+# Linux ISO Downloader — Agent Instructions
+
+Single source of AI context for this repo (open `AGENTS.md` convention: read automatically by
+GitHub Copilot, Codex, Cursor, Gemini CLI, …). Reusable task procedures are Agent Skills in
+`.github/skills/` — see [Skills](#skills).
 
 ## Project overview
 
 **Linux ISO Downloader** — a JavaFX 25 desktop application.
 The user picks a Linux distro → sees available ISOs fetched live from
 the distro's mirror → selects one → downloads it using multithreaded
-HTTP Range requests with cancel/resume support.
+HTTP Range requests with cancel/resume support. Up to 3 ISOs download in parallel
+(further requests are queued); progress is persisted so downloads resume after a restart.
+
+**Distros:** CachyOS · Debian (Live) · Fedora (Workstation, KDE) · Linux Mint · Ubuntu Desktop LTS · ZorinOS
 
 **Stack:** Java 25 · JavaFX 25.0.5.1 · Maven · Jsoup 1.24 (mirror scraping) · JUnit 6 · Mockito 5
+
+**Repository:** public on GitHub (`savbran/linux-iso-downloader`). Never commit credentials,
+tokens, personal/corporate paths or usernames (use `%USERPROFILE%` / `$HOME` in examples).
+`.idea/`, `.vscode/`, `target/`, `__pycache__/` are git-ignored.
 
 ## Build & run
 
@@ -31,7 +42,8 @@ python build.py package [--no-clean]      # build + portable archive (.tar.gz Li
 python build.py all                       # Windows: .exe/.zip + Linux via WSL 2; elsewhere = package
 ```
 
-Launch it as `./build.py …` or `python3 build.py …` on Linux, `py build.py …` on Windows
+Write commands as `python build.py …` (AGENTS/README convention; `python3`/`./build.py` also work
+on Linux), `py build.py …` on Windows
 (PowerShell, cmd or Git Bash — no syntax differences).
 
 Env overrides: `JAVA_HOME` (JDK >= 25), `WSL_DISTRO` (default `Ubuntu`), `JAVA_HOME_WSL`.
@@ -110,8 +122,11 @@ resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO t
 
 model/
   Distro.java                   Enum of 6 supported distros (CACHYOS, DEBIAN, FEDORA, LINUX_MINT, UBUNTU, ZORIN_OS)
-                                Each carries displayName + baseUrl for mirror scraping
-  IsoFile.java                  Value object: name, url, sizeBytes, checksum
+                                Each carries displayName (shown in the UI list, enum order) + baseUrl;
+                                services read it as BASE_URL = Distro.X.getBaseUrl()
+  IsoFile.java                  Value object: name, url, sizeBytes (-1 = unknown; may be rounded, e.g. Mint "3G"),
+                                checksum + checksumAlgorithm (currently always null: reserved for
+                                the add-checksum-verification skill)
 
 service/
   DistroService.java            Interface: List<IsoFile> fetchAvailableIsos()
@@ -142,6 +157,7 @@ service/
                                 Only canonical dirs (24.04/, 26.04/) visited, not point-release dirs
                                 (24.04.1/, …) to avoid duplicates.
     ZorinOSService.java         Two-level: scans all version dirs (15/, 16/, …) at mirror.23m.com/zorinos/isos/
+                                (display name "ZorinOS Core")
     ApacheDirParser.java        Shared utility for parsing file sizes from Apache/nginx directory listings.
                                 Handles: table <td> cells, <pre>/nginx text nodes, &nbsp; (U+00A0), IEC units ("GiB").
 
@@ -159,6 +175,7 @@ download/
 
 - **Bottom status bar** (`downloadProgress` + `statusLabel` + `statusIndicator`) shows the state of
   the **selected ISO** on disk; per-download progress lives in the downloads list.
+- Main window is 900×680 (`App.java`); UI strings are a mix of Italian and English.
 - **Status indicator** (`Circle` next to `statusLabel`):
     - 🟢 `LIMEGREEN` — full file already on disk
     - 🟡 `GOLD`      — partial file (.ldprogress) found on disk, or duplicate download request
@@ -173,6 +190,9 @@ download/
     - The downloads section (summary label + `ListView<DownloadJob>`) appears when the list is
       not empty. Each row: name, progress bar, status text, buttons ⏹ Annulla (queued/running),
       ↻ Riprendi (cancelled/failed → re-queued with resume), ✖ Rimuovi dall'elenco (finished).
+    - Row progress bar colour (`-fx-accent`, set in `DownloadJobCell.updateButtons`): purple-red
+      `#b0306a` while RUNNING, green `#2e9e44` when COMPLETED, default blue otherwise
+      (queued, cancelled, failed). Indeterminate (-1) while the job connects.
     - **"🗑 Svuota coda"** removes queued jobs; **"🧹 Rimuovi terminati"** removes finished ones.
     - The same destination file can't be queued/downloaded twice (`findActiveJob`).
     - Closing the window cancels running downloads (`App` → `MainController.shutdown()`);
@@ -261,7 +281,10 @@ download/
 
 - Java module: `module-info.java` is at `src/main/java/module-info.java`;
   `com.linuxiso.ui` must stay `open` for FXML reflection.
-  Required modules include `java.prefs` and `jdk.crypto.ec` (needed for ECDSA mirrors).
+  `requires`: `javafx.controls`, `javafx.fxml`, `java.net.http`, `java.prefs`, `org.jsoup`
+  (`jdk.crypto.ec` is not required here: it's added to the runtime via jpackage `<addModules>`).
+  `--enable-native-access=javafx.graphics` is passed in both javafx-maven-plugin `<options>`
+  and jpackage `<javaOptions>` (silences the JDK 25 restricted-method warning).
 
 - **jpackage** produces a self-contained `app-image` under `target/installer/`.
   Windows build → `target/installer/windows/`, Linux build → `target/installer/linux/`.
@@ -269,3 +292,36 @@ download/
   in `pom.xml` to support HTTPS mirrors using ECDSA certificates (e.g. Let's Encrypt E8).
   Maven OS profiles (`windows` / `linux`) auto-select the correct icon format (`.ico` / `.png`)
   and output directory. `build.py all` orchestrates both builds via WSL in one command.
+
+## Tests & verification
+
+- Unit tests (`src/test/java`): `MultiThreadedDownloaderTest` (chunk split, cancel before start),
+  `LinuxMintServiceTest` and `FedoraServiceTest` (numeric version sorting via `latestFirst`).
+  Run with `python build.py test`. Keep tests offline: no real mirror access in committed tests.
+- To check a scraper against the live mirror, write a temporary JUnit test that calls
+  `fetchAvailableIsos()` and prints the result, run it, then **delete it**.
+- After UI/download changes: `python build.py package`, then launch the executable
+  (never while a build is still running: the runtime image is being rewritten).
+
+## Editing notes for agents
+
+- Many files use **CRLF** line endings: preserve them (normalise to `\n`, edit, restore `\r\n`).
+- Keep `README.md`, this file and `.github/skills/*/SKILL.md` in sync with code changes.
+- `.github/java-upgrade/` is generated by an IDE extension and git-ignored: don't edit it.
+- New skill: `.github/skills/<name>/SKILL.md` with `name` (= folder name) and a `description`
+  saying *when* to use it; add it to the table below.
+- Run `python build.py test` (plus `python build.py package` for UI/download changes) and
+  review the diff before committing.
+
+## Skills
+
+Agent Skills (open format: folder + `SKILL.md` with `name`/`description` front matter). Copilot
+(CLI / VS Code) discovers them in `.github/skills/` and loads one on demand when the request
+matches its description:
+
+| Skill                              | When to use                                        |
+|------------------------------------|----------------------------------------------------|
+| `.github/skills/add-distro/`       | Add support for a new Linux distribution           |
+| `.github/skills/fix-scraper/`      | An ISO list is empty, wrong or times out           |
+| `.github/skills/add-checksum-verification/` | Verify ISO integrity (SHA256) after download |
+| `.github/skills/add-download-history/`      | Persistent log + view of completed downloads |

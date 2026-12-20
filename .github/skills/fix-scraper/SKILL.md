@@ -1,14 +1,15 @@
 ---
-mode: agent
-description: Fix or update a distro's ISO scraper when the mirror layout changes
+name: fix-scraper
+description: Diagnose and fix a Linux ISO Downloader distro scraper whose ISO list is empty, wrong, outdated or times out (mirror layout/URL changes, bot challenges, dead mirrors).
 ---
 
 The ISO scraper for a Linux distribution is broken or returning no results.
 
 ## Diagnosis checklist
 
-1. Open the distro's `baseUrl` (defined in `Distro.java`) in a browser and
-  inspect the HTML structure.
+1. Fetch the distro's `baseUrl` (defined in `Distro.java`) and inspect the HTML:
+   `curl -m 10 -sL -A "Mozilla/5.0" <baseUrl> | head -100` (Jsoup sends a browser-like UA).
+   A timeout → dead mirror; a "not a bot"/challenge page → User-Agent issue; a 404 → layout changed.
 
 2. Check what CSS selector is currently used in the service's `fetchAvailableIsos()`.
 
@@ -22,7 +23,14 @@ The ISO scraper for a Linux distribution is broken or returning no results.
 - If the mirror URL itself changed, update `Distro.java` enum entry
 
 - All `DistroService` implementations use
-  `Jsoup.connect(url).timeout(10_000).get()` — keep this consistent
+  `Jsoup.connect(url).timeout(10_000).get()` (10 s) — keep this consistent; add
+  `.userAgent(...)` only where a mirror blocks the default one (Fedora)
+
+- If the mirror times out, search the distro's official site for the current mirror list
+  and add fallbacks (pattern: `LinuxMintService.MIRRORS`, tried in order)
+
+- Verify the fix with a temporary live test (print `fetchAvailableIsos()`), then delete it;
+  check that the ISO URL answers a `Range` request (`curl -sI -r 0-0 <url>` → `206`)
 
 - Linux Mint uses the official `https://pub.linuxmint.io/stable/` (current ISO mirror list:
   the "Download mirrors" table on the latest edition page linked from https://linuxmint.com/download.php).
@@ -38,7 +46,7 @@ The ISO scraper for a Linux distribution is broken or returning no results.
   listing (version dirs like `15/`, `16/`); scan all version subdirs for `.iso` files
 
 - Ubuntu uses `https://releases.ubuntu.com/` — two-level listing;
-  scan only canonical `YY.04/` dirs with even year >= 24 (e.g. `24.04/`, `26.04/`);
+  scan only canonical `YY.04/` dirs with even year >= `MIN_YEAR` (24) (e.g. `24.04/`, `26.04/`);
   use selector `tr a[href*=desktop-amd64][href$=.iso]` (scoped to `<tr>` — the page
   also has a descriptive link outside the table with the same href but no size `<td>`);
   dedup with `LinkedHashSet`; avoid point-release dirs (`24.04.1/`, `24.04.4/`)
@@ -58,10 +66,3 @@ The ISO scraper for a Linux distribution is broken or returning no results.
 - `ApacheDirParser` (shared utility in `service/impl/`) handles size extraction for
   Apache table (`<tr>/<td>`), `<pre>`/nginx inline text, `&nbsp;` (U+00A0) padding,
   SI units (`3.2G`) and IEC units (`2.8 GiB`).
-
-## Distro to fix
-
-<!-- Replace -->
-- Distro: 
-- Current baseUrl: 
-- Observed problem: 
