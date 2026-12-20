@@ -29,7 +29,7 @@ final class DownloadJob {
 
     private final ObjectProperty<State> state    = new SimpleObjectProperty<>(State.QUEUED);
     private final DoubleProperty        progress = new SimpleDoubleProperty(0);
-    private final StringProperty        message  = new SimpleStringProperty("In coda");
+    private final StringProperty        message  = new SimpleStringProperty("Queued");
 
     /** Set when the job starts; used for cancellation. */
     volatile MultiThreadedDownloader downloader;
@@ -40,6 +40,9 @@ final class DownloadJob {
     final AtomicLong    latestBytes   = new AtomicLong();
     final AtomicLong    latestTotal   = new AtomicLong(-1);
     final AtomicBoolean uiUpdatePending = new AtomicBoolean();
+    private long rateSampleNanos;
+    private long rateSampleBytes;
+    private double bytesPerSecond = -1;
 
     DownloadJob(Distro distro, IsoFile iso, Path destination, boolean resume) {
         this.distro      = distro;
@@ -59,6 +62,19 @@ final class DownloadJob {
 
     DoubleProperty progressProperty() { return progress; }
     StringProperty messageProperty()  { return message; }
+
+    double updateTransferRate(long bytes, long nowNanos) {
+        if (rateSampleNanos == 0) {
+            rateSampleNanos = nowNanos;
+            rateSampleBytes = bytes;
+        } else if (nowNanos - rateSampleNanos >= 1_000_000_000L) {
+            bytesPerSecond = (bytes - rateSampleBytes) * 1_000_000_000.0
+                    / (nowNanos - rateSampleNanos);
+            rateSampleNanos = nowNanos;
+            rateSampleBytes = bytes;
+        }
+        return bytesPerSecond;
+    }
 
     boolean isActive() {
         State s = state.get();

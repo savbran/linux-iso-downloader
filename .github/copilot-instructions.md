@@ -119,8 +119,9 @@ ui/MainController.java          Single FXML controller for the whole UI (incl. p
 ui/DownloadJob.java             One downloads-list entry: Distro, IsoFile, destination, resume flag, JavaFX
                                 properties (state QUEUED/RUNNING/VERIFYING/COMPLETED/FAILED/CANCELLED,
                                 progress, message)
-resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table,
-                                bottom = selected-ISO status + Download button + downloads list
+ui/DownloadQueue.java           Keeps stable list positions and a separate FIFO queue for pending jobs.
+resources/com/linuxiso/main.fxml  BorderPane: left = distro list, center = ISO table
+                                + Download button, bottom = downloads list + fixed status bar
 
 model/
   Distro.java                   Enum of 6 supported distros (CACHYOS, DEBIAN, FEDORA, LINUX_MINT, UBUNTU, ZORIN_OS)
@@ -145,12 +146,17 @@ service/
                                 (redirects to a nearby mirror; resolve links with absUrl()). Newest release dir
                                 (sorted numerically) with ISOs; lists only <ver>/{Workstation,KDE}/x86_64/iso/.
                                 Sends explicit USER_AGENT: dl.fedoraproject.org shows an Anubis bot challenge
-                                to browser-like UAs (Jsoup default) → empty listing.
+                                to browser-like UAs (Jsoup default) → empty listing. After a Fedora download
+                                is requested, fetches HTTPS mirrors for that ISO via Fedora MirrorManager.
+    MirrorBenchmark.java        Measures bounded HTTP Range samples in parallel and ranks
+                                Fedora and Linux Mint mirrors before the download dialog.
     LinuxMintService.java       Two-level: official mirror https://pub.linuxmint.io/stable/ (nginx, gzip,
                                 rounded sizes "3G"); falls back to mirror.dogado.de, then mirrors.kernel.org
                                 (kernel.org/edge.kernel.org time out since 2026-12). Version dirs ("22.3/", "27/")
                                 are sorted numerically (listing order is NOT reliable: "22/" can follow "22.3/");
                                 lists the newest version that already contains ISOs (new dirs may be empty).
+                                At download time, reads official release/edition pages and extracts HTTPS
+                                mirror links for the exact version and ISO.
     UbuntuService.java          Two-level: scans version dirs "YY.04/" (even year >= 24) under
                                 https://releases.ubuntu.com/ — enters each "<ver>" subdir directly;
                                 collects only desktop-amd64 .iso files via selector
@@ -168,7 +174,9 @@ service/
 download/
   DownloadChunk.java            Byte-range value object (index, startByte, endByte)
   MultiThreadedDownloader.java  HEAD → 50 MB chunk split → parallel download with RandomAccessFile
-                                Supports cancel() and resume via skipChunks. Fires onChunkCompleted callback.
+                                Validates HTTP status, Content-Range and response byte counts.
+                                Supports cancel() and resume via skipChunks. Fires onDownloadStarted and
+                                onChunkCompleted callbacks to persist progress.
                                 Single-use: cancel() before/while download() runs → InterruptedException;
                                 isCancelled() tells cancel apart from network errors.
   DownloadProgressFile.java     Reads/writes <file>.ldprogress alongside partial ISOs for persistent resume.
@@ -178,31 +186,49 @@ download/
 
 ### UI behaviour
 
-- **Bottom status bar** (`downloadProgress` + `statusLabel` + `statusIndicator`) shows the state of
-  the **selected ISO** on disk; per-download progress lives in the downloads list.
-- Main window is 900×680 (`App.java`); UI strings are a mix of Italian and English.
+- **Bottom status bar** (`downloadProgress` + `statusLabel` + `statusIndicator`)
+  stays below the downloads list and shows the state of the **selected ISO** on
+  disk. `mirrorStatusLabel` independently shows mirror lookup/selection while
+  active; per-download progress lives in the downloads list.
+- Main window is 900×680 (`App.java`); application and JavaFX control text is
+  English. `App.init()` sets the default locale to English while retaining the
+  system format locale for numbers. The native folder chooser may use the OS
+  language. Keep new UI messages in English.
 - **Status indicator** (`Circle` next to `statusLabel`):
     - 🟢 `LIMEGREEN` — full file already on disk
     - 🟡 `GOLD`      — partial file (.ldprogress) found on disk, or duplicate download request
     - 🔴 `RED`       — file read/remove error
     - hidden — no file on disk; ISO currently downloading/queued; on distro change
-- **Double-click** on a table row triggers `onDownloadClicked()` (same as the Download button).
-- **Right-click** on a row whose ISO is on disk (and not downloading) shows **"🗑 Rimuovi file"**,
+- **Download button** is right-aligned below the ISO table. Double-clicking an ISO row also triggers
+  `onDownloadClicked()`.
+- **Fedora and Linux Mint mirror choice**: after choosing the destination, the app
+  fetches official mirror links and measures short Range samples off the FX thread.
+  At most eight samples run at once, with a 20-second overall measurement limit;
+  Mint candidates are shuffled to avoid bias from the geographic listing order.
+  Unmeasured mirrors remain available. The fastest measured mirror is selected
+  by default; the speeds are estimates.
+  The previous mirror remains available for resuming a partial download;
+  changing mirrors requires restarting it. If measurement fails for all mirrors,
+  the previous mirror is selected. If the list cannot be loaded, the user can
+  explicitly choose the current or previous partial-download mirror, or cancel.
+- **Right-click** on a row whose ISO is on disk (and not downloading) shows **"🗑 Remove file"**,
   which deletes the ISO and its `.ldprogress`, then resets the status bar.
 - **Parallel downloads**: up to `MAX_PARALLEL_DOWNLOADS` (3) ISOs download at the same time, each
   with `THREADS_PER_DOWNLOAD` (4) HTTP connections → max 12 connections. Further requests wait
   as `QUEUED` and start FIFO as soon as a slot frees up (success, error or cancel).
     - The downloads section (summary label + `ListView<DownloadJob>`) appears when the list is
-      not empty. Each row: name, progress bar, status text, buttons ⏹ Annulla (queued/running),
-      ↻ Riprendi (cancelled/failed → re-queued with resume), ✖ Rimuovi dall'elenco (finished).
+      not empty. Each row: name, progress bar, downloaded/total bytes and speed in MB/s,
+      status text, buttons ⏹ Cancel (queued), ⏸ Pause (running),
+      ↻ Resume (paused/failed → re-queued with resume), ✖ Remove from list (finished).
+      Pausing or resuming keeps the entry in place; retries join the end of the FIFO queue.
     - After transfer, the job enters `VERIFYING`; its row shows verification status and result.
       Verification runs on a virtual thread and releases the download slot immediately. A missing
-      checksum is reported as "Checksum non disponibile"; a mismatch or verification error marks
+      checksum is reported as "Checksum unavailable"; a mismatch or verification error marks
       the job FAILED and leaves the ISO on disk. The destination remains active during verification.
-    - Row progress bar colour (`-fx-accent`, set in `DownloadJobCell.updateButtons`): purple-red
-      `#b0306a` while RUNNING or VERIFYING, green `#2e9e44` when COMPLETED, default blue otherwise
-      (queued, cancelled, failed). Indeterminate (-1) while the job connects.
-    - **"🗑 Svuota coda"** removes queued jobs; **"🧹 Rimuovi terminati"** removes finished ones.
+    - Row progress bar colour (`-fx-accent`, set in `DownloadJobCell.updateButtons`): orange
+      `#FF7E00` in every state except COMPLETED, which is green `#2e9e44`.
+      Indeterminate (-1) while the job connects.
+    - **"🗑 Clear queue"** removes queued jobs; **"🧹 Remove finished"** removes finished ones.
     - The same destination file can't be queued/downloaded twice (`findActiveJob`).
     - Closing the window cancels running downloads (`App` → `MainController.shutdown()`);
       `.ldprogress` is kept so they can be resumed later.
@@ -210,7 +236,10 @@ download/
 ### Data flow
 
 The diagram in `readme-assets/data-flow.svg` (shown in `README.md`) mirrors these steps —
-update it whenever this flow changes.
+update it whenever this flow changes. Number the steps consecutively, excluding
+the start and end markers. Keep connector lines outside the figures. The black
+symbol marks steps that may
+use multiple threads (Debian size lookups, mirror benchmarking and downloads).
 
 1. User selects `Distro` → `MainController` calls
    `DistroService.fetchAvailableIsos()` on a virtual thread (`Thread.ofVirtual()`)
@@ -223,6 +252,8 @@ update it whenever this flow changes.
 
 4. User clicks Download (or **double-clicks** the row) → `DirectoryChooser` (defaults to last used dir, saved in
    `java.util.prefs.Preferences`):
+    - For Fedora and Linux Mint, choose a mirror; the fastest measured is selected.
+      A partial can only be resumed with its original mirror.
     - If `.ldprogress` found for the URL → dialog: Resume / Restart
     - If ISO file exists without `.ldprogress` → dialog: Overwrite / Cancel
     - Otherwise → fresh download
@@ -230,12 +261,14 @@ update it whenever this flow changes.
     - A `DownloadJob` is added; it starts now if < 3 are running, otherwise it waits in the queue.
       The resume chunks are read from `.ldprogress` **when the job starts**, not when it is queued.
 
-5. `MultiThreadedDownloader.download(url, path, BiConsumer<Long,Long>, skipChunks)` runs on a virtual thread.
-   After each completed chunk, `onChunkCompleted` callback saves updated `.ldprogress` to disk.
+5. `MultiThreadedDownloader.download(url, path, progress, skipChunks, resumeTotalBytes)` runs on
+   a virtual thread. `onDownloadStarted` saves initial `.ldprogress`, then `onChunkCompleted`
+   updates it after each validated chunk.
 
 6. Progress updates are throttled per job (latest value in `AtomicLong`s + one pending
    `Platform.runLater()` at a time) so parallel downloads don't flood the JavaFX thread.
    Format: `< 1 MB → "X KB"`, `< 1 GB → "X.XXX MB"`, `≥ 1 GB → "X.XXX GB"`.
+   Transfer speed is sampled per job at one-second intervals and shown in decimal MB/s.
 
 7. On download success: `.ldprogress` deleted and the download slot released. Checksum retrieval
    and streaming verification then run on a virtual thread; the row reports pass, mismatch, or
@@ -257,11 +290,14 @@ update it whenever this flow changes.
 
 - **Multithreaded download** uses `RandomAccessFile.seek()` + `synchronized(raf)`
   to write chunks directly at their file offset, avoiding any reassembly step.
-  Falls back to single-thread if server doesn't send `accept-ranges: bytes`.
+  Each chunk requires HTTP 206, the exact `Content-Range`, and the expected body size.
+  Falls back to single-thread if the server doesn't send `accept-ranges: bytes`;
+  a partial download with completed chunks must instead be restarted.
 
 - **Cancel/Resume**: `MultiThreadedDownloader.cancel()` sets a volatile flag and
-  shuts down the executor. `DownloadProgressFile` persists completed chunk indices
-  to disk so resume works across app restarts.
+  shuts down the executor and closes active streams. `DownloadProgressFile` persists
+  completed chunk indices; before resuming, the remote size, local file length and
+  chunk indices are checked against the saved state.
 
 - **`splitIntoChunks(long totalBytes)` is public static** — used by both the
   downloader and `MainController.computeAlreadyDownloaded()` to avoid duplicated logic.
@@ -272,8 +308,9 @@ update it whenever this flow changes.
 - **No DI framework** — services are instantiated directly in `MainController`.
   Keep this simple unless the project grows significantly.
 
-- **Download scheduling** lives in `MainController`: `ObservableList<DownloadJob> jobs`
-  (JavaFX thread only) bound to the downloads `ListView`. `enqueue()` → `startQueuedJobs()` starts
+- **Download scheduling** lives in `MainController`: `DownloadQueue` maintains the
+  `ObservableList<DownloadJob> jobs` for display and a separate FIFO of pending jobs
+  (JavaFX thread only). `enqueue()` → `startQueuedJobs()` starts
   QUEUED jobs until `MAX_PARALLEL_DOWNLOADS` are RUNNING; a VERIFYING job does not occupy a slot.
   `onJobFinished()` calls it when transfer ends.
   `startDownload(DownloadJob)` creates a new `MultiThreadedDownloader` per job (never reuse one),
@@ -319,7 +356,9 @@ update it whenever this flow changes.
 
 - Unit tests (`src/test/java`): `MultiThreadedDownloaderTest` (chunk split, cancel before start),
   `LinuxMintServiceTest` and `FedoraServiceTest` (numeric version sorting via `latestFirst`),
-  `ChecksumLookupTest` (manifest parsing) and `ChecksumVerifierTest` (digest comparison).
+  `ChecksumLookupTest` (manifest parsing), `ChecksumVerifierTest` (digest comparison),
+  `DownloadHttpTest` (offline HTTP range, fallback, resume and cancellation), and
+  `DownloadJobTest` (transfer-rate sampling on resume).
   Run with `python build.py test`. Keep tests offline: no real mirror access in committed tests.
 - To check a scraper against the live mirror, write a temporary JUnit test that calls
   `fetchAvailableIsos()` and prints the result, run it, then **delete it**.

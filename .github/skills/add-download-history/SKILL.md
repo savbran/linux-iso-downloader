@@ -25,8 +25,8 @@ Implement a persistent download history so the user can see previously downloade
    parallel: make `save()` synchronized and write the file atomically (temp file +
    `Files.move(..., ATOMIC_MOVE)`); do the file I/O off the FX thread.
 
-4. Add a "Cronologia" view in `main.fxml` (e.g. wrap the center in a `TabPane`: "ISO disponibili" /
-   "Cronologia") with a `TableView<DownloadRecord>` (name, distro, date, size, folder), newest first.
+4. Add a "History" view in `main.fxml` (e.g. wrap the center in a `TabPane`: "Available ISOs" /
+   "History") with a `TableView<DownloadRecord>` (name, distro, date, size, folder), newest first.
    Load it on a virtual thread at startup; prepend new records on the FX thread.
 
 ## Notes

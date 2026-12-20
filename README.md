@@ -3,9 +3,16 @@
 ![Linux ISO Downloader icon](readme-assets/icon.png)
 
 Java GUI stand-alone desktop app (JavaFX) for browsing and downloading Linux
-ISOs, with parallel downloads, cancel/resume and checksum verification when
-available. Results are shown in the download list; checksums are not
-authenticated, and files are kept if verification fails.
+ISOs, with parallel downloads, pause/resume and checksum verification when
+available. The download list shows progress, speed and verification results;
+checksums are not authenticated, and files are kept if verification fails.
+The interface is in English; the system folder chooser may use the OS language.
+Pausing or resuming a download does not change its position in the list.
+Download progress bars stay orange until completion, when they turn green.
+The status bar stays at the bottom, including during mirror selection.
+For Fedora and Linux Mint, choose an official HTTPS mirror before each download.
+A short speed test selects the fastest measured mirror; results can vary.
+Switching mirrors for a partial download requires restarting it.
 
 **Distros:**
 

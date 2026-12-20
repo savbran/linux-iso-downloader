@@ -11,6 +11,8 @@ import org.jsoup.nodes.Element;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -30,11 +32,69 @@ import java.util.Set;
 public class FedoraService implements DistroService {
 
     private static final String BASE_URL = Distro.FEDORA.getBaseUrl();
+    private static final String MIRROR_LIST_URL = "https://mirrors.fedoraproject.org/mirrorlist?path=";
     private static final int TIMEOUT_MS = 10_000;
     static final String USER_AGENT = "linux-iso-downloader (+https://github.com/savbran/linux-iso-downloader)";
 
     /** Edition directories to list, in display order. */
     static final List<String> EDITIONS = List.of("Workstation", "KDE");
+
+    /**
+     * Finds HTTPS mirrors for this specific ISO without adding requests to ISO listing.
+     */
+    public List<String> fetchMirrors(IsoFile iso) throws IOException {
+        String body = Jsoup.connect(mirrorListUrl(iso.getUrl()))
+                .userAgent(USER_AGENT).timeout(TIMEOUT_MS).execute().body();
+        return parseMirrorList(body, iso.getUrl());
+    }
+
+    static String mirrorListUrl(String isoUrl) throws IOException {
+        String path = releasePath(isoUrl)
+                .orElseThrow(() -> new IOException("Invalid Fedora ISO URL: " + isoUrl));
+        String query = URLEncoder.encode("pub/fedora/linux" + path, StandardCharsets.UTF_8)
+                .replace("%2F", "/");
+        return MIRROR_LIST_URL + query;
+    }
+
+    static List<String> parseMirrorList(String body, String originalUrl) {
+        Set<String> mirrors = new LinkedHashSet<>();
+        mirrors.add(originalUrl);
+        for (String line : body.split("\\R")) {
+            String candidate = line.trim();
+            try {
+                URI uri = URI.create(candidate);
+                if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                        && uri.getUserInfo() == null && uri.getRawQuery() == null
+                        && uri.getRawFragment() == null && sameReleaseIso(originalUrl, candidate)) {
+                    mirrors.add(candidate);
+                }
+            } catch (IllegalArgumentException _) {
+                // MirrorManager includes comments and may return malformed entries.
+            }
+        }
+        return List.copyOf(mirrors);
+    }
+
+    public static boolean sameReleaseIso(String first, String second) {
+        if (first.equals(second)) return true;
+        Optional<String> firstPath = releasePath(first);
+        return firstPath.isPresent() && firstPath.equals(releasePath(second));
+    }
+
+    private static Optional<String> releasePath(String url) {
+        try {
+            URI uri = URI.create(url);
+            String path = uri.getPath();
+            if (uri.getHost() == null || path == null) return Optional.empty();
+            int start = path.indexOf("/releases/");
+            if (start < 0) return Optional.empty();
+            String relative = path.substring(start);
+            return relative.matches("/releases/\\d+/(?:Workstation|KDE)/x86_64/iso/[^/]+\\.iso")
+                    ? Optional.of(relative) : Optional.empty();
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
+    }
 
     @Override
     public Optional<Checksum> fetchChecksum(IsoFile iso) throws IOException {

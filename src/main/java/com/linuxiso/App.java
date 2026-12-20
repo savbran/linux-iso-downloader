@@ -7,7 +7,16 @@ import javafx.scene.Scene;
 import javafx.scene.image.Image;
 import javafx.stage.Stage;
 
+import java.util.Locale;
+
 public class App extends Application {
+
+    @Override
+    public void init() {
+        Locale formatLocale = Locale.getDefault(Locale.Category.FORMAT);
+        Locale.setDefault(Locale.ENGLISH);
+        Locale.setDefault(Locale.Category.FORMAT, formatLocale);
+    }
 
     @Override
     public void start(Stage stage) throws Exception {

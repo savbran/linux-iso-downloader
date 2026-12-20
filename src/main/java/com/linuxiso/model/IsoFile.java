@@ -41,14 +41,14 @@ public class IsoFile {
     }
 
     /**
-     * Human-readable size, e.g. "1.4 GB".
+     * Human-readable size, e.g. "1.400 GB".
      */
     public String getFormattedSize() {
         if (sizeBytes < 0) return "Unknown";
         if (sizeBytes >= 1_073_741_824L)
-            return String.format("%.1f GB", sizeBytes / 1_073_741_824.0);
+            return String.format("%.3f GB", sizeBytes / 1_073_741_824.0);
         if (sizeBytes >= 1_048_576L)
-            return String.format("%.1f MB", sizeBytes / 1_048_576.0);
+            return String.format("%.3f MB", sizeBytes / 1_048_576.0);
         return String.format("%d KB", sizeBytes / 1024);
     }
 

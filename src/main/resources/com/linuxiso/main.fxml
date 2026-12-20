@@ -32,34 +32,28 @@
                     <Label text="Select a distribution to see available ISOs" />
                 </placeholder>
             </TableView>
+            <HBox alignment="CENTER_RIGHT">
+                <Button fx:id="downloadButton"
+                        text="Download ⬇"
+                        onAction="#onDownloadClicked"
+                        disable="true"
+                        style="-fx-font-size: 14px;" />
+            </HBox>
         </VBox>
     </center>
 
     <bottom>
         <VBox spacing="8" style="-fx-padding: 10 15 15 15;">
-            <ProgressBar fx:id="downloadProgress" maxWidth="Infinity" progress="0" />
-            <HBox spacing="8" alignment="CENTER_LEFT">
-                <Circle fx:id="statusIndicator" radius="7"
-                        fill="transparent" visible="false" managed="false" />
-                <Label fx:id="statusLabel" text="Select a distribution to begin." />
-            </HBox>
-            <Button fx:id="downloadButton"
-                    text="⬇  Download selected ISO"
-                    onAction="#onDownloadClicked"
-                    disable="true"
-                    style="-fx-font-size: 14px;"
-                    maxWidth="Infinity" />
-
             <!-- Downloads section — shown only when the list is not empty -->
             <HBox fx:id="downloadsSection" spacing="8" alignment="CENTER_LEFT"
                   visible="false" managed="false"
                   style="-fx-padding: 4 0 0 0;">
                 <Label fx:id="downloadsSummaryLabel" style="-fx-font-weight: bold;" />
                 <Region HBox.hgrow="ALWAYS" />
-                <Button text="🗑  Svuota coda"
+                <Button text="🗑  Clear queue"
                         onAction="#onClearQueueClicked"
                         style="-fx-font-size: 12px;" />
-                <Button text="🧹  Rimuovi terminati"
+                <Button text="🧹  Remove finished"
                         onAction="#onClearFinishedClicked"
                         style="-fx-font-size: 12px;" />
             </HBox>
@@ -67,6 +61,17 @@
                       prefHeight="150" maxHeight="200"
                       visible="false" managed="false"
                       style="-fx-font-size: 12px;" />
+            <VBox fx:id="statusBar" spacing="8">
+                <ProgressBar fx:id="downloadProgress" maxWidth="Infinity" progress="0" />
+                <HBox spacing="8" alignment="CENTER_LEFT">
+                    <Circle fx:id="statusIndicator" radius="7"
+                            fill="transparent" visible="false" managed="false" />
+                    <Label fx:id="statusLabel" text="Select a distribution to begin."
+                           wrapText="true" maxWidth="Infinity" HBox.hgrow="ALWAYS" />
+                </HBox>
+                <Label fx:id="mirrorStatusLabel" wrapText="true" maxWidth="Infinity"
+                       visible="false" managed="false" />
+            </VBox>
         </VBox>
     </bottom>
 

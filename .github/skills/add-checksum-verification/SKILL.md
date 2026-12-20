@@ -18,7 +18,7 @@ do not add a second verification path.
    - Linux Mint: `sha256sum.txt` in the version directory
    - CachyOS: `<iso>.sha256` next to the ISO (also `.sha1`, `.sig`)
    - ZorinOS: `SHA256SUMS.txt` in the version directory
-   - No checksum found → report "checksum non disponibile", not an error
+   - No checksum found → report "Checksum unavailable", not an error
    Parse both GNU (`hash  *file` / `hash  file`) and BSD formats; match by file name.
 3. `ChecksumVerifier.verify(Path, expected, algorithm)` streams the file through a stateless
    `MessageDigest` and returns whether the digest matches.
