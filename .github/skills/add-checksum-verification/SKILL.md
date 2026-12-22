@@ -16,7 +16,8 @@ do not add a second verification path.
    - Fedora: `Fedora-<Edition>-<ver>-<rel>-x86_64-CHECKSUM` in the `iso/` directory
      (BSD style `SHA256 (file) = hash`, PGP-signed wrapper lines around it)
    - Linux Mint: `sha256sum.txt` in the version directory
-   - CachyOS: `<iso>.sha256` next to the ISO (also `.sha1`, `.sig`)
+   - CachyOS: `<iso>.sha256` next to the ISO (also `.sha1`, `.sig`); its text
+     sidecar may be served as `application/octet-stream`
    - ZorinOS: `SHA256SUMS.txt` in the version directory
    - No checksum found → report "Checksum unavailable", not an error
    Parse both GNU (`hash  *file` / `hash  file`) and BSD formats; match by file name.

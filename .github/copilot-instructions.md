@@ -170,6 +170,7 @@ service/
     ApacheDirParser.java        Shared utility for parsing file sizes from Apache/nginx directory listings.
                                 Handles: table <td> cells, <pre>/nginx text nodes, &nbsp; (U+00A0), IEC units ("GiB").
     ChecksumLookup.java         Lazy checksum manifest/sidecar retrieval and GNU/BSD filename matching.
+                                Sidecars may be served as application/octet-stream (e.g. CachyOS).
 
 download/
   DownloadChunk.java            Byte-range value object (index, startByte, endByte)

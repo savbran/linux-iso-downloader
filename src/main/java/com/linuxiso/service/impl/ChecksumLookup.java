@@ -37,7 +37,8 @@ final class ChecksumLookup {
         String checksumUrl = URI.create(isoUrl).resolve(sidecar).toString();
         String body;
         try {
-            body = Jsoup.connect(checksumUrl).userAgent(FedoraService.USER_AGENT).timeout(10_000).execute().body();
+            body = Jsoup.connect(checksumUrl).userAgent(FedoraService.USER_AGENT)
+                    .timeout(10_000).ignoreContentType(true).execute().body();
         } catch (HttpStatusException e) {
             if (e.getStatusCode() == 404) return Optional.empty();
             throw e;
