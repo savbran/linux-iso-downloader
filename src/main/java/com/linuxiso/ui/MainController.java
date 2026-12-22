@@ -10,6 +10,7 @@ import com.linuxiso.model.IsoFile;
 import com.linuxiso.service.DistroService;
 import com.linuxiso.service.impl.*;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -17,11 +18,14 @@ import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
+import javafx.scene.shape.Rectangle;
 import javafx.stage.DirectoryChooser;
 
 import java.io.File;
@@ -56,6 +60,8 @@ public class MainController {
     @FXML private HBox                         downloadsSection;
     @FXML private Label                        downloadsSummaryLabel;
     @FXML private ListView<DownloadJob>        downloadsListView;
+    @FXML private StackPane                   titleBanner;
+    @FXML private ImageView                   titleBackground;
 
     // ── Services & prefs ─────────────────────────────────────────────────────
     private final Map<Distro, DistroService> services = new EnumMap<>(Distro.class);
@@ -79,6 +85,7 @@ public class MainController {
 
     @FXML
     public void initialize() {
+        configureTitleBanner();
         services.put(Distro.CACHYOS,    new CachyOSService());
         services.put(Distro.DEBIAN,     new DebianService());
         services.put(Distro.FEDORA,     fedoraService);
@@ -133,6 +140,20 @@ public class MainController {
         mirrorStatusLabel.visibleProperty().bind(mirrorStatusLabel.textProperty().isNotEmpty());
         mirrorStatusLabel.managedProperty().bind(mirrorStatusLabel.visibleProperty());
         updateDownloadsUI();
+    }
+
+    private void configureTitleBanner() {
+        double aspectRatio = titleBackground.getImage().getWidth() / titleBackground.getImage().getHeight();
+        titleBackground.fitWidthProperty().bind(Bindings.max(
+                titleBanner.widthProperty(), titleBanner.heightProperty().multiply(aspectRatio)));
+        titleBackground.layoutXProperty().bind(
+                titleBanner.widthProperty().subtract(titleBackground.fitWidthProperty()).divide(2));
+        titleBackground.layoutYProperty().bind(titleBanner.heightProperty()
+                .subtract(titleBackground.fitWidthProperty().divide(aspectRatio)).divide(2));
+        Rectangle clip = new Rectangle();
+        clip.widthProperty().bind(titleBanner.widthProperty());
+        clip.heightProperty().bind(titleBanner.heightProperty());
+        titleBanner.setClip(clip);
     }
 
     // ── Progress refresh (bottom status bar = selected ISO) ──────────────────

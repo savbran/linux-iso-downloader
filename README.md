@@ -2,9 +2,10 @@
 
 JavaFX desktop app for downloading Linux ISOs, with parallel downloads,
 pause/resume, and checksum verification when available. Fedora and Linux Mint
-also support mirror selection.
+also support mirror selection. An animated snowy banner appears behind the
+application title.
 
-![Linux ISO Downloader window](readme-assets/linux%20iso%20downloader%20window.png)
+![Linux ISO Downloader window](readme-assets/linux%20iso%20downloader%20window.jpg)
 
 **Distros:**
 

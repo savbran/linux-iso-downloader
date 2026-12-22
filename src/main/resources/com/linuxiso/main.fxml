@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <?import javafx.scene.control.*?>
+<?import javafx.scene.image.*?>
 <?import javafx.scene.layout.*?>
 <?import javafx.scene.shape.Circle?>
 <BorderPane xmlns="http://javafx.com/javafx/21"
@@ -9,8 +10,20 @@
             style="-fx-font-size: 14px;">
 
     <top>
-        <Label text="Linux ISO Downloader"
-               style="-fx-font-size: 20px; -fx-font-weight: bold; -fx-padding: 15 15 5 15;" />
+        <StackPane fx:id="titleBanner" minHeight="96" prefHeight="96" maxHeight="96"
+                   style="-fx-background-color: #0c1529;">
+            <ImageView fx:id="titleBackground" managed="false" preserveRatio="true"
+                       mouseTransparent="true">
+                <image>
+                    <Image url="@snow-overlay-16x9-night.gif" />
+                </image>
+            </ImageView>
+            <HBox spacing="8" alignment="CENTER_LEFT" StackPane.alignment="CENTER_LEFT"
+                  style="-fx-padding: 0 15; -fx-font-size: 20px; -fx-font-weight: bold; -fx-effect: dropshadow(gaussian, black, 5, 0.8, 1, 1);">
+                <Label text="Linux ISO Downloader" style="-fx-text-fill: white;" />
+                <Label text="by savbran (2026)" style="-fx-text-fill: #ff4d4d;" />
+            </HBox>
+        </StackPane>
     </top>
 
     <left>

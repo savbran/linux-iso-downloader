@@ -195,6 +195,8 @@ download/
   English. `App.init()` sets the default locale to English while retaining the
   system format locale for numbers. The native folder chooser may use the OS
   language. Keep new UI messages in English.
+- The title banner uses the animated `snow-overlay-16x9-night.gif` resource,
+  cropped to fill its width while preserving its aspect ratio.
 - **Status indicator** (`Circle` next to `statusLabel`):
     - 🟢 `LIMEGREEN` — full file already on disk
     - 🟡 `GOLD`      — partial file (.ldprogress) found on disk, or duplicate download request
