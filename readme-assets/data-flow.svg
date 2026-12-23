@@ -1,101 +1,161 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="900" viewBox="0 0 820 900"
-     role="img" aria-labelledby="title description" font-family="Segoe UI, Helvetica, Arial, sans-serif">
-  <title id="title">Linux ISO Downloader data flow</title>
-  <desc id="description">Browse and configure an ISO download, queue and transfer it, then resume after
-    a pause or error, or verify its checksum after a successful transfer.
-    A black symbol marks steps that can use multiple threads.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="900" viewBox="0 0 1320 900"
+     role="img" aria-labelledby="title description"
+     font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title id="title">Linux ISO Downloader high-level architecture</title>
+  <desc id="description">The user interface connects to application orchestration.
+    Distro services and the download engine communicate directly with distribution
+    mirrors. The download engine reads and writes local ISO and resume files.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
     </marker>
-    <g id="parallel" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round">
-      <rect x="1" y="1" width="10" height="10" rx="1"/>
-      <rect x="5" y="5" width="10" height="10" rx="1"/>
-      <rect x="9" y="9" width="10" height="10" rx="1"/>
-    </g>
+    <symbol id="icon-window" viewBox="0 0 24 24">
+      <rect x="3" y="3" width="18" height="14" rx="2"/>
+      <path d="M3 7h18M8 21h8M12 17v4"/>
+    </symbol>
+    <symbol id="icon-user" viewBox="0 0 24 24">
+      <circle cx="12" cy="8" r="3"/>
+      <path d="M5 21c.6-4 3-6 7-6s6.4 2 7 6"/>
+    </symbol>
+    <symbol id="icon-ui" viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="16" rx="2"/>
+      <path d="M3 8h18M7 6h.01M10 6h.01M7 12h4v5H7zM14 12h4M14 15h4M14 18h4"/>
+    </symbol>
+    <symbol id="icon-flow" viewBox="0 0 24 24">
+      <rect x="8" y="2" width="8" height="5" rx="1"/>
+      <rect x="2" y="17" width="8" height="5" rx="1"/>
+      <rect x="14" y="17" width="8" height="5" rx="1"/>
+      <path d="M12 7v5M6 17v-5h12v5"/>
+    </symbol>
+    <symbol id="icon-services" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
+    </symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24">
+      <path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>
+      <path d="m8 19 2 2 5-5"/>
+    </symbol>
+    <symbol id="icon-cloud" viewBox="0 0 24 24">
+      <path d="M7 18h11a4 4 0 0 0 .4-8A6.5 6.5 0 0 0 6 8.5 4.8 4.8 0 0 0 7 18z"/>
+      <path d="M12 12v7m-3-3 3 3 3-3"/>
+    </symbol>
+    <symbol id="icon-storage" viewBox="0 0 24 24">
+      <ellipse cx="12" cy="5" rx="8" ry="3"/>
+      <path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>
+    </symbol>
     <style>
-      .ui    { fill:#e3f0ff; stroke:#3b7dd8; stroke-width:1.5 }
-      .queue { fill:#f0f0f0; stroke:#777; stroke-width:1.5 }
-      .work  { fill:#f3e6f7; stroke:#8e44ad; stroke-width:1.5 }
-      .pause { fill:#fdecec; stroke:#c0392b; stroke-width:1.5 }
-      .choice { fill:#fffbe6; stroke:#b39b00; stroke-width:1.5 }
-      .line  { fill:none; stroke:#555; stroke-width:1.5; marker-end:url(#arrow) }
-      .title { fill:#222; font-size:14px; font-weight:600 }
-      .detail { fill:#444; font-size:12px }
-      .label { fill:#555; font-size:12px; font-style:italic }
+      .app     { fill:#f8fbff; stroke:#8ba8c7; stroke-width:1.5 }
+      .user    { fill:#e3f0ff; stroke:#3b7dd8; stroke-width:1.5 }
+      .ui      { fill:#e3f0ff; stroke:#3b7dd8; stroke-width:1.5 }
+      .core    { fill:#f3e6f7; stroke:#8e44ad; stroke-width:1.5 }
+      .service { fill:#f0eafa; stroke:#7755a6; stroke-width:1.5 }
+      .outside { fill:#fffbe6; stroke:#b39b00; stroke-width:1.5 }
+      .storage { fill:#f0f0f0; stroke:#777; stroke-width:1.5 }
+      .line    { fill:none; stroke:#555; stroke-width:1.6; marker-end:url(#arrow) }
+      .exchange { fill:none; stroke:#555; stroke-width:1.6;
+                  marker-start:url(#arrow); marker-end:url(#arrow) }
+      .divider { fill:none; stroke:#c9b95d; stroke-width:1; stroke-dasharray:4 4 }
+      .heading { fill:#222; font-size:17px; font-weight:600 }
+      .title   { fill:#222; font-size:16px; font-weight:600 }
+      .detail  { fill:#444; font-size:15px }
+      .caption { fill:#555; font-size:14px }
+      .legend  { fill:#555; font-size:12px }
+      .edge    { fill:#555; font-size:12px }
+      .icon    { fill:none; stroke:#334b63; stroke-width:1.7;
+                 stroke-linecap:round; stroke-linejoin:round }
     </style>
   </defs>
-  <rect width="820" height="900" fill="#fff"/>
+  <rect width="1320" height="900" fill="#fff"/>
 
-  <text x="30" y="25" class="title">Legend</text>
-  <rect x="30" y="41" width="14" height="14" class="ui"/>
-  <text x="52" y="52" class="detail">User action</text>
-  <rect x="190" y="41" width="14" height="14" class="queue"/>
-  <text x="212" y="52" class="detail">Queue</text>
-  <rect x="294" y="41" width="14" height="14" class="work"/>
-  <text x="316" y="52" class="detail">Background task</text>
-  <rect x="492" y="41" width="14" height="14" class="choice"/>
-  <text x="514" y="52" class="detail">Decision</text>
-  <rect x="624" y="41" width="14" height="14" class="pause"/>
-  <text x="646" y="52" class="detail">Paused / failed</text>
-  <use href="#parallel" x="30" y="71"/>
-  <text x="56" y="85" class="detail">May use multiple threads</text>
+  <text x="30" y="38" class="heading">Linux ISO Downloader — high-level architecture</text>
+  <text x="30" y="64" class="caption">
+    Network requests and downloads run in background virtual threads, not on the JavaFX Application Thread.
+  </text>
 
-  <g transform="translate(0,90)">
-  <rect x="360" y="28" width="100" height="30" rx="15" fill="#fff" stroke="#555" stroke-width="1.5"/>
-  <text x="410" y="48" text-anchor="middle" class="title" style="font-size:12px">Start</text>
-  <path d="M410,58 V100" class="line"/>
+  <rect x="30" y="88" width="16" height="16" rx="3" class="ui"/>
+  <text x="54" y="101" class="legend">User interface</text>
+  <rect x="175" y="88" width="16" height="16" rx="3" class="core"/>
+  <text x="199" y="101" class="legend">Application orchestration</text>
+  <rect x="395" y="88" width="16" height="16" rx="3" class="service"/>
+  <text x="419" y="101" class="legend">Services / background work</text>
+  <rect x="645" y="88" width="16" height="16" rx="3" class="outside"/>
+  <text x="669" y="101" class="legend">External systems</text>
+  <rect x="825" y="88" width="16" height="16" rx="3" class="storage"/>
+  <text x="849" y="101" class="legend">Local files and preferences</text>
 
-  <g transform="translate(0,80)">
-  <rect x="210" y="20" width="400" height="58" rx="8" class="ui"/>
-  <text x="230" y="44" class="title">1  Browse distributions</text>
-  <text x="230" y="64" class="detail">Fetch the ISO list and select an ISO</text>
-  <use href="#parallel" x="579" y="30"/>
-  <path d="M410,78 V100" class="line"/>
+  <rect x="200" y="145" width="690" height="720" rx="16" class="app"/>
+  <text x="225" y="176" class="title">DESKTOP APPLICATION</text>
+  <use href="#icon-window" x="848" y="153" width="26" height="26" class="icon"/>
 
-  <rect x="210" y="100" width="400" height="58" rx="8" class="ui"/>
-  <text x="230" y="124" class="title">2  Configure download</text>
-  <text x="230" y="144" class="detail">Choose folder, mirror (if available), and resume options</text>
-  <use href="#parallel" x="579" y="110"/>
-  <path d="M410,158 V180" class="line"/>
+  <rect x="35" y="205" width="150" height="130" rx="10" class="user"/>
+  <use href="#icon-user" x="151" y="215" width="26" height="26" class="icon"/>
+  <text x="55" y="238" class="title">User</text>
+  <text x="55" y="270" class="detail">Pick distro / ISO</text>
+  <text x="55" y="292" class="detail">Choose folder</text>
+  <text x="55" y="314" class="detail">Manage queue</text>
 
-  <rect x="210" y="180" width="400" height="58" rx="8" class="queue"/>
-  <text x="230" y="204" class="title">3  Queue or start</text>
-  <text x="230" y="224" class="detail">Up to 3 downloads at once; FIFO when busy</text>
-  <path d="M410,238 V260" class="line"/>
+  <rect x="230" y="205" width="260" height="130" rx="10" class="ui"/>
+  <use href="#icon-ui" x="452" y="214" width="26" height="26" class="icon"/>
+  <text x="250" y="237" class="title">JavaFX presentation</text>
+  <text x="250" y="266" class="detail">App · FXML · controls</text>
+  <text x="250" y="289" class="detail">Distro and ISO table</text>
+  <text x="250" y="312" class="detail">Downloads and status</text>
 
-  <rect x="210" y="260" width="400" height="68" rx="8" class="work"/>
-  <text x="230" y="285" class="title">4  Download ISO</text>
-  <text x="230" y="306" class="detail">Use HTTP ranges when supported and save progress</text>
-  <use href="#parallel" x="579" y="270"/>
-  <path d="M410,328 V355" class="line"/>
+  <rect x="230" y="385" width="260" height="140" rx="10" class="core"/>
+  <use href="#icon-flow" x="452" y="394" width="26" height="26" class="icon"/>
+  <text x="250" y="417" class="title">Orchestration</text>
+  <text x="250" y="446" class="detail">MainController: UI actions</text>
+  <text x="250" y="470" class="detail">DownloadQueue schedules jobs</text>
+  <text x="250" y="494" class="detail">3 active; rest FIFO</text>
 
-  <polygon points="410,355 510,395 410,435 310,395" class="choice"/>
-  <text x="410" y="400" text-anchor="middle" class="title">5  Transfer successful?</text>
-  <path d="M310,395 H190 V480" class="line"/>
-  <path d="M510,395 H630 V480" class="line"/>
-  <text x="225" y="386" class="label">no</text>
-  <text x="550" y="386" class="label">yes</text>
+  <rect x="570" y="385" width="300" height="140" rx="10" class="service"/>
+  <use href="#icon-services" x="832" y="394" width="26" height="26" class="icon"/>
+  <text x="592" y="417" class="title">Distro and mirror services</text>
+  <text x="592" y="446" class="detail">DistroService implementations</text>
+  <text x="592" y="470" class="detail">Scrape listings and mirrors</text>
+  <text x="592" y="494" class="detail">MirrorBenchmark · ChecksumLookup</text>
 
-  <rect x="30" y="480" width="320" height="94" rx="8" class="pause"/>
-  <text x="48" y="505" class="title">6  Paused or failed</text>
-  <text x="48" y="526" class="detail">Slot released; saved progress kept</text>
-  <text x="48" y="548" class="detail">Resume later</text>
+  <rect x="230" y="570" width="300" height="150" rx="10" class="service"/>
+  <use href="#icon-download" x="492" y="579" width="26" height="26" class="icon"/>
+  <text x="252" y="602" class="title">Download and verification</text>
+  <text x="252" y="631" class="detail">MultiThreadedDownloader</text>
+  <text x="252" y="655" class="detail">HTTP Range · cancel / resume</text>
+  <text x="252" y="679" class="detail">ChecksumVerifier after transfer</text>
+  <text x="252" y="703" class="caption">4 threads per active download</text>
 
-  <rect x="450" y="480" width="340" height="112" rx="8" class="work"/>
-  <text x="468" y="505" class="title">7  Verify checksum</text>
-  <text x="468" y="526" class="detail">Slot released; progress file deleted</text>
-  <text x="468" y="548" class="detail">Match / unavailable → completed</text>
-  <text x="468" y="570" class="detail">Mismatch / error → failed; ISO kept</text>
-  <g aria-label="Downloaded ISO">
-    <circle cx="766" cy="507" r="15" fill="#e3f0ff" stroke="#3b7dd8" stroke-width="1.5"/>
-    <circle cx="766" cy="507" r="4" fill="#fff" stroke="#3b7dd8" stroke-width="1"/>
-    <text x="766" y="535" text-anchor="middle" class="detail">ISO</text>
-  </g>
-  </g>
-  <path d="M190,654 V710 H410 V740" class="line"/>
-  <path d="M620,672 V710 H410" class="line" style="marker-end:none"/>
-  <rect x="360" y="740" width="100" height="30" rx="15" fill="#fff" stroke="#555" stroke-width="1.5"/>
-  <text x="410" y="760" text-anchor="middle" class="title" style="font-size:12px">End</text>
-  </g>
+  <rect x="230" y="760" width="300" height="95" rx="10" class="storage"/>
+  <use href="#icon-storage" x="492" y="769" width="26" height="26" class="icon"/>
+  <text x="252" y="792" class="title">Local persistence</text>
+  <text x="252" y="821" class="detail">.iso · .ldprogress · Preferences</text>
+  <text x="252" y="843" class="caption">Downloads, resume state, last directory</text>
+
+  <rect x="910" y="365" width="365" height="330" rx="10" class="outside"/>
+  <use href="#icon-cloud" x="1237" y="374" width="26" height="26" class="icon"/>
+  <text x="1092" y="397" text-anchor="middle" class="title">Distribution mirrors</text>
+  <text x="1092" y="453" text-anchor="middle" class="detail">ISO listings and mirror URLs</text>
+  <text x="1092" y="477" text-anchor="middle" class="detail">Checksum manifests / sidecars</text>
+  <path d="M932,495 H1253" class="divider"/>
+  <text x="1092" y="545" text-anchor="middle" class="detail">ISO images</text>
+  <text x="1092" y="568" text-anchor="middle" class="detail">HTTP Range requests</text>
+  <text x="1092" y="591" text-anchor="middle" class="detail">Regional mirrors / CDN</text>
+
+  <path d="M185,270 H230" class="line"/>
+  <text x="190" y="246" class="edge">actions</text>
+
+  <path d="M350,335 V385" class="line"/>
+  <path d="M380,385 V335" class="line"/>
+  <text x="400" y="365" class="edge">events / state</text>
+
+  <path d="M490,455 H570" class="exchange"/>
+  <text x="505" y="443" class="edge">ISO data</text>
+  <path d="M360,525 V570" class="line"/>
+  <text x="390" y="555" class="edge">enqueue</text>
+
+  <path d="M870,455 H910" class="exchange"/>
+  <text x="878" y="420" class="edge">Listing / checksum queries</text>
+  <path d="M530,645 H910" class="exchange"/>
+  <text x="650" y="631" class="edge">HTTP Range / ISO data</text>
+  <path d="M380,720 V760" class="exchange"/>
+  <text x="390" y="743" class="edge">ISO / resume state</text>
 </svg>

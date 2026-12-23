@@ -49,7 +49,7 @@ application title.
 
 6. [Architecture & conventions](#6-architecture--conventions)
 
-   - [6.1. Data flow](#61-data-flow)
+   - [6.1. High-level architecture](#61-high-level-architecture)
 
 ## 2. Build & run — `build.py`
 
@@ -183,6 +183,11 @@ To distribute, copy the whole `Linux ISO Downloader` folder or the `.zip`
 See [`.github/copilot-instructions.md`](.github/copilot-instructions.md)
 (AI/agent context) and the skills in [`.github/skills/`](.github/skills/).
 
-### 6.1. Data flow
+### 6.1. High-level architecture
 
-![Data flow](readme-assets/data-flow.svg)
+The diagram shows the main application layers, external dependencies, and
+where downloaded data and resume state are stored.
+
+![High-level application architecture](readme-assets/data-flow.jpg)
+
+Source diagram: [`readme-assets/data-flow.svg`](readme-assets/data-flow.svg).

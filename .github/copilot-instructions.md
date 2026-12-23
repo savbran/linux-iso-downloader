@@ -236,13 +236,25 @@ download/
     - Closing the window cancels running downloads (`App` → `MainController.shutdown()`);
       `.ldprogress` is kept so they can be resumed later.
 
-### Data flow
+### README architecture diagram
 
-The diagram in `readme-assets/data-flow.svg` (shown in `README.md`) mirrors these steps —
-update it whenever this flow changes. Number the steps consecutively, excluding
-the start and end markers. Keep connector lines outside the figures. The black
-symbol marks steps that may
-use multiple threads (Debian size lookups, mirror benchmarking and downloads).
+`readme-assets/data-flow.svg` is the diagram source; `readme-assets/data-flow.jpg`
+is its rendered image embedded in `README.md`. Keep both files: after editing
+the SVG, regenerate the JPEG with:
+
+```bash
+rsvg-convert -b white readme-assets/data-flow.svg |
+  magick png:- -quality 95 readme-assets/data-flow.jpg
+```
+
+The diagram summarizes the JavaFX UI, `MainController` / `DownloadQueue`,
+`DistroService` and mirror/checksum services, download and verification,
+external mirrors, and local ISO / resume-state persistence. Preserve the
+high-level layout, component icons in each box's upper-right corner, and
+short direct connectors. Keep arrow labels clear of connector lines and
+component text; background network work runs off the JavaFX UI thread.
+
+### Data flow
 
 1. User selects `Distro` → `MainController` calls
    `DistroService.fetchAvailableIsos()` on a virtual thread (`Thread.ofVirtual()`)
